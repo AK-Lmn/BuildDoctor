@@ -1,7 +1,5 @@
-'use client';
-
-import { motion } from 'framer-motion';
 import BuildDoctorMark from '@/components/BuildDoctorMark';
+import { cn } from '@/lib/cn';
 
 interface Props {
   className?: string;
@@ -11,78 +9,28 @@ interface Props {
 }
 
 const SIZES = {
-  sm: { mark: 24, text: '15px', sub: '11px', badge: '10px' },
-  md: { mark: 32, text: '18px', sub: '12px', badge: '11px' },
-  lg: { mark: 40, text: '22px', sub: '13px', badge: '12px' },
+  sm: { mark: 24, name: 'text-base', sub: 'text-xs' },
+  md: { mark: 36, name: 'text-lg', sub: 'text-sm' },
+  lg: { mark: 44, name: 'text-2xl', sub: 'text-sm' },
 };
 
-export default function BuildDoctorWordmark({
-  className = '',
-  size = 'md',
-  isAnalyzing = false,
-  showVersion = true,
-}: Props) {
+export default function BuildDoctorWordmark({ className, size = 'md', isAnalyzing = false, showVersion = true }: Props) {
   const s = SIZES[size];
 
   return (
-    <motion.div
-      className={className}
-      whileHover={{ y: -1 }}
-      transition={{ duration: 0.2 }}
-      style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: '12px',
-        textDecoration: 'none',
-        userSelect: 'none',
-        cursor: 'default',
-      }}
-    >
+    <div className={cn('inline-flex items-center gap-3 select-none', className)}>
       <BuildDoctorMark size={s.mark} isAnalyzing={isAnalyzing} />
-
-      <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <span
-            style={{
-              fontSize: s.text,
-              fontWeight: 800,
-              color: '#ffffff',
-              letterSpacing: '-0.025em',
-              lineHeight: 1.2,
-            }}
-          >
-            Build<span style={{ color: '#9d7bff' }}>Doctor</span>
+      <div className="flex min-w-0 flex-col">
+        <div className="flex items-center gap-2">
+          <span className={cn('leading-tight font-extrabold tracking-tight text-fg', s.name)}>
+            Build<span className="text-accent-text">Doctor</span>
           </span>
-
           {showVersion && (
-            <span
-              style={{
-                fontSize: s.badge,
-                fontFamily: 'ui-monospace, Consolas, monospace',
-                color: '#9d7bff',
-                background: 'rgba(157, 123, 255, 0.1)',
-                border: '1px solid #433878',
-                borderRadius: '9999px',
-                padding: '1px 7px',
-                lineHeight: 1.4,
-              }}
-            >
-              v2.1
-            </span>
+            <span className="rounded-full border border-line-strong px-2 font-mono text-xs leading-5 text-accent-text">v2.1</span>
           )}
         </div>
-
-        <span
-          style={{
-            fontSize: s.sub,
-            color: '#a4a7bd',
-            lineHeight: 1.3,
-            marginTop: '1px',
-          }}
-        >
-          Build error diagnosis and fix plans
-        </span>
+        <span className={cn('leading-snug text-fg-muted', s.sub)}>Build error diagnosis and fix plans</span>
       </div>
-    </motion.div>
+    </div>
   );
 }

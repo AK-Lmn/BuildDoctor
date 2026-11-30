@@ -1,0 +1,24 @@
+name: BuildDoctor
+description: Diagnose a failed CI run and comment copy-paste fix commands on the pull request.
+author: AK-Lmn
+branding:
+  icon: activity
+  color: purple
+
+inputs:
+  github-token:
+    description: Token used to read the failed run's logs and write the pull request comment. Needs actions:read and pull-requests:write.
+    required: true
+    default: ${{ github.token }}
+  api-url:
+    description: Base URL of the BuildDoctor server that analyzes the log. Point this at your own deployment to keep logs in-house.
+    required: false
+    default: https://build-doctor.vercel.app
+  max-log-chars:
+    description: Maximum characters of failed-job log to send. The end of the log is kept.
+    required: false
+    default: '150000'
+
+runs:
+  using: node20
+  main: src/main.mjs

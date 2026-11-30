@@ -132,6 +132,13 @@ export function generateMarkdownReport(
       lines.push(`### ${patch.file} (confidence: ${patch.confidence})`);
       lines.push(patch.rationale);
       lines.push('');
+      if (patch.label) {
+        lines.push(`> **${patch.label}**`, '');
+      }
+      if (patch.diff) {
+        lines.push('```diff', patch.diff, '```', '');
+        continue;
+      }
       if (patch.before) {
         lines.push('**Before:**');
         lines.push('```');

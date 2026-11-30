@@ -1,19 +1,12 @@
 'use client';
 
 import { useState, useRef, useCallback } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import {
-  GitBranch,
-  FileCode,
-  Upload,
-  Play,
-  AlertTriangle,
-  RotateCcw,
-  Sparkles,
-  Info
-} from 'lucide-react';
+import { AlertTriangle, Info, Play, RotateCcw, Upload } from 'lucide-react';
 import type { DiagnoseInput, Platform } from '@/lib/types';
 import { LIMITS, PLATFORMS, ALLOWED_UPLOAD_EXTENSIONS } from '@/lib/config';
+import { Button } from '@/components/ui/button';
+import { Field, TextArea, TextInput } from '@/components/ui/field';
+import { Select } from '@/components/ui/select';
 
 interface Props {
   onSubmit: (input: DiagnoseInput) => void;
@@ -63,31 +56,13 @@ const EXAMPLES = [
   },
 ];
 
-// ── Input component helpers ───────────────────────────────────────────────────
-
-const inputStyle: React.CSSProperties = {
-  width: '100%',
-  background: '#06070a',
-  border: '1.5px solid rgba(157, 123, 255, 0.16)',
-  borderRadius: '10px',
-  padding: '12px 14px',
-  color: '#ffffff',
-  fontSize: '14px',
-  fontFamily: 'inherit',
-  outline: 'none',
-  boxSizing: 'border-box',
-  transition: 'border-color 150ms, box-shadow 150ms',
-};
-
-const labelStyle: React.CSSProperties = {
-  display: 'block',
-  fontSize: '13px',
-  fontWeight: 600,
-  color: '#ffffff',
-  marginBottom: '6px',
-};
-
 // ── Component ─────────────────────────────────────────────────────────────────
+
+function friendlyError(message: string): string {
+  if (message.includes('Failed to fetch')) return 'Unable to reach the GitHub repository. Check that the link is public and accessible.';
+  if (message.includes('rate limit')) return 'GitHub rate limit reached. Please wait a few moments or paste your build log directly.';
+  return message;
+}
 
 export default function DiagnoseForm({ onSubmit, onRetry, initialError, isSubmitting }: Props) {
   const [repositoryUrl, setRepositoryUrl] = useState('');
@@ -136,14 +111,11 @@ export default function DiagnoseForm({ onSubmit, onRetry, initialError, isSubmit
     if (!file) return;
     setUploadError('');
 
-    // Validate type
     const ext = '.' + (file.name.split('.').pop() ?? '');
     if (!ALLOWED_UPLOAD_EXTENSIONS.includes(ext as '.txt' | '.log')) {
       setUploadError(`Unsupported file type "${ext}". Only .txt and .log files are allowed.`);
       return;
     }
-
-    // Validate size
     if (file.size > LIMITS.UPLOAD_MAX_BYTES) {
       setUploadError(`File too large (${(file.size / 1024).toFixed(0)} KB). Maximum is ${(LIMITS.UPLOAD_MAX_BYTES / 1024).toFixed(0)} KB.`);
       return;
@@ -152,9 +124,7 @@ export default function DiagnoseForm({ onSubmit, onRetry, initialError, isSubmit
     const reader = new FileReader();
     reader.onload = ev => {
       const text = ev.target?.result;
-      if (typeof text === 'string') {
-        setBuildLog(text.slice(0, LIMITS.BUILD_LOG_MAX_CHARS));
-      }
+      if (typeof text === 'string') setBuildLog(text.slice(0, LIMITS.BUILD_LOG_MAX_CHARS));
     };
     reader.readAsText(file, 'utf-8');
   }, []);
@@ -170,120 +140,47 @@ export default function DiagnoseForm({ onSubmit, onRetry, initialError, isSubmit
   }, []);
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.3, ease: 'easeOut' }}
-    >
-      {/* Hero */}
-      <div style={{ marginBottom: '32px', paddingTop: '8px' }}>
-        <h1 style={{
-          fontSize: 'clamp(26px, 5vw, 38px)',
-          fontWeight: 800,
-          color: '#ffffff',
-          letterSpacing: '-0.03em',
-          margin: '0 0 10px 0',
-          lineHeight: 1.2,
-        }}>
-          Turn build failures into a <span style={{ color: '#9d7bff' }}>fix plan</span>.
+    <div className="animate-fade-in">
+      <div className="mb-8 pt-2">
+        <h1 className="mb-3 max-w-[22ch] text-[clamp(2rem,6vw,3.5rem)] leading-[1.05] font-extrabold tracking-tight text-balance text-fg">
+          Turn build failures into a <span className="text-accent-text">fix plan</span>.
         </h1>
-        <p style={{ color: '#a4a7bd', fontSize: '15px', margin: 0, maxWidth: '640px', lineHeight: 1.6 }}>
+        <p className="m-0 max-w-[60ch] text-base text-fg-muted">
           Add a public GitHub repo or paste a build log to find where it failed and get a fix.
         </p>
       </div>
 
-      {/* Error banner */}
-      <AnimatePresence>
-        {initialError && (
-          <motion.div
-            initial={{ opacity: 0, y: -4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            role="alert"
-            aria-live="assertive"
-            style={{
-              background: 'rgba(255, 107, 129, 0.08)',
-              border: '1px solid rgba(255, 107, 129, 0.25)',
-              borderRadius: '12px',
-              padding: '14px 18px',
-              marginBottom: '20px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '12px',
-              flexWrap: 'wrap',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: '220px' }}>
-              <AlertTriangle size={17} style={{ flexShrink: 0, color: '#ff6b81' }} />
-              <div style={{ fontSize: '13px', lineHeight: 1.5, color: '#ffffff' }}>
-                <span style={{ color: '#ff6b81', fontWeight: 600 }}>Couldn&apos;t complete diagnosis.</span>{' '}
-                <span style={{ color: '#a4a7bd' }}>
-                  {initialError.includes('Failed to fetch')
-                    ? 'Unable to reach the GitHub repository. Check that the link is public and accessible.'
-                    : initialError.includes('rate limit')
-                    ? 'GitHub rate limit reached. Please wait a few moments or paste your build log directly.'
-                    : initialError}
-                </span>
-              </div>
-            </div>
-            {onRetry && (
-              <button
-                type="button"
-                onClick={onRetry}
-                style={{
-                  background: 'rgba(255, 107, 129, 0.12)',
-                  border: '1px solid rgba(255, 107, 129, 0.3)',
-                  borderRadius: '6px',
-                  color: '#ff6b81',
-                  padding: '6px 14px',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  whiteSpace: 'nowrap',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  transition: 'background 150ms ease, border-color 150ms ease, color 150ms ease',
-                }}
-                onMouseEnter={e => {
-                  e.currentTarget.style.background = 'rgba(255, 107, 129, 0.22)';
-                  e.currentTarget.style.borderColor = '#ff6b81';
-                  e.currentTarget.style.color = '#ffffff';
-                }}
-                onMouseLeave={e => {
-                  e.currentTarget.style.background = 'rgba(255, 107, 129, 0.12)';
-                  e.currentTarget.style.borderColor = 'rgba(255, 107, 129, 0.3)';
-                  e.currentTarget.style.color = '#ff6b81';
-                }}
-              >
-                <RotateCcw size={13} />
-                <span>Try again</span>
-              </button>
-            )}
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {initialError && (
+        <div
+          role="alert"
+          className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-card border border-critical/50 bg-critical/10 px-4 py-3.5"
+        >
+          <div className="flex min-w-56 flex-1 items-start gap-2.5 text-sm">
+            <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0 text-critical" />
+            <p className="m-0 text-fg">
+              <span className="font-semibold text-critical">Couldn&apos;t complete diagnosis.</span>{' '}
+              <span className="text-fg-muted">{friendlyError(initialError)}</span>
+            </p>
+          </div>
+          {onRetry && (
+            <Button variant="secondary" onClick={onRetry}>
+              <RotateCcw aria-hidden className="size-4" />
+              <span>Try again</span>
+            </Button>
+          )}
+        </div>
+      )}
 
-      {/* Form */}
       <form onSubmit={handleSubmit} noValidate aria-label="Build failure diagnosis form">
-        <div style={{
-          background: '#101118',
-          border: '1px solid rgba(157, 123, 255, 0.16)',
-          borderRadius: '16px',
-          padding: '28px',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '24px',
-          boxShadow: '0 20px 40px rgba(0,0,0,0.6)',
-        }}>
-          {/* Repository URL */}
-          <div>
-            <label htmlFor="repo-url" style={labelStyle}>
-              Repository URL
-              <span style={{ color: '#555a68', fontWeight: 400, marginLeft: '6px' }}>— public GitHub only</span>
-            </label>
-            <input
+        <div className="flex flex-col gap-6 rounded-card border border-line bg-surface p-5 shadow-card sm:p-7">
+          <Field
+            id="repo-url"
+            label="Repository URL"
+            note="public GitHub only"
+            hint="Only public repositories are supported. No private repos or GitHub Enterprise."
+            error={validationErrors.repositoryUrl}
+          >
+            <TextInput
               id="repo-url"
               type="url"
               value={repositoryUrl}
@@ -292,38 +189,13 @@ export default function DiagnoseForm({ onSubmit, onRetry, initialError, isSubmit
               maxLength={LIMITS.REPO_URL_MAX_CHARS}
               autoComplete="off"
               spellCheck={false}
-              aria-describedby="repo-url-desc repo-url-error"
+              aria-describedby={['repo-url-hint', validationErrors.repositoryUrl && 'repo-url-error'].filter(Boolean).join(' ')}
               aria-invalid={!!validationErrors.repositoryUrl}
-              style={{
-                ...inputStyle,
-                borderColor: validationErrors.repositoryUrl ? '#ff6b81' : 'rgba(157, 123, 255, 0.16)',
-              }}
-              onFocus={e => {
-                e.currentTarget.style.borderColor = '#9d7bff';
-                e.currentTarget.style.boxShadow = '0 0 0 3px rgba(157, 123, 255, 0.2)';
-              }}
-              onBlur={e => {
-                e.currentTarget.style.borderColor = validationErrors.repositoryUrl ? '#ff6b81' : 'rgba(157, 123, 255, 0.16)';
-                e.currentTarget.style.boxShadow = 'none';
-              }}
             />
-            <p id="repo-url-desc" style={{ fontSize: '12px', color: '#555a68', margin: '4px 0 0 0' }}>
-              Only public repositories are supported. No private repos or GitHub Enterprise.
-            </p>
-            {validationErrors.repositoryUrl && (
-              <p id="repo-url-error" role="alert" style={{ fontSize: '12px', color: '#f87171', margin: '4px 0 0 0' }}>
-                {validationErrors.repositoryUrl}
-              </p>
-            )}
-          </div>
+          </Field>
 
-          {/* Git Ref */}
-          <div>
-            <label htmlFor="git-ref" style={labelStyle}>
-              Branch, Tag, or Commit
-              <span style={{ color: '#a4a7bd', fontWeight: 400, marginLeft: '6px' }}>— optional</span>
-            </label>
-            <input
+          <Field id="git-ref" label="Branch, Tag, or Commit" note="optional" error={validationErrors.gitRef}>
+            <TextInput
               id="git-ref"
               type="text"
               value={gitRef}
@@ -331,110 +203,45 @@ export default function DiagnoseForm({ onSubmit, onRetry, initialError, isSubmit
               placeholder="main, v1.2.0, abc1234..."
               maxLength={LIMITS.GIT_REF_MAX_CHARS}
               spellCheck={false}
-              style={inputStyle}
-              onFocus={e => {
-                e.currentTarget.style.borderColor = '#9d7bff';
-                e.currentTarget.style.boxShadow = '0 0 0 3px rgba(157, 123, 255, 0.2)';
-              }}
-              onBlur={e => {
-                e.currentTarget.style.borderColor = 'rgba(157, 123, 255, 0.16)';
-                e.currentTarget.style.boxShadow = 'none';
-              }}
+              aria-invalid={!!validationErrors.gitRef}
             />
-          </div>
+          </Field>
 
-          {/* Platform */}
-          <div>
-            <label htmlFor="platform" style={labelStyle}>
-              Deployment Platform <span style={{ color: '#ff6b81' }} aria-hidden>*</span>
-            </label>
-            <select
-              id="platform"
-              value={platform}
-              onChange={e => setPlatform(e.target.value as Platform)}
-              style={{
-                ...inputStyle,
-                cursor: 'pointer',
-                appearance: 'none',
-                WebkitAppearance: 'none',
-                MozAppearance: 'none',
-                backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%239d7bff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")`,
-                backgroundRepeat: 'no-repeat',
-                backgroundPosition: 'right 14px center',
-                paddingRight: '40px',
-              }}
-              onFocus={e => {
-                e.currentTarget.style.borderColor = '#9d7bff';
-                e.currentTarget.style.boxShadow = '0 0 0 3px rgba(157, 123, 255, 0.2)';
-              }}
-              onBlur={e => {
-                e.currentTarget.style.borderColor = 'rgba(157, 123, 255, 0.16)';
-                e.currentTarget.style.boxShadow = 'none';
-              }}
-            >
-              {PLATFORMS.map(p => (
-                <option key={p.value} value={p.value} style={{ background: '#101118', color: '#ffffff' }}>{p.label}</option>
-              ))}
-            </select>
-          </div>
+          <Field id="platform" label="Deployment Platform">
+            <Select id="platform" value={platform} onValueChange={value => setPlatform(value as Platform)} options={PLATFORMS} />
+          </Field>
 
-          {/* Build Log */}
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px', flexWrap: 'wrap', gap: '8px' }}>
-              <label htmlFor="build-log" style={{ ...labelStyle, marginBottom: 0 }}>
-                Build Log
-                <span style={{ color: '#a4a7bd', fontWeight: 400, marginLeft: '6px' }}>— paste output or upload file</span>
-              </label>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <Field
+            id="build-log"
+            label="Build Log"
+            note="paste output or upload file"
+            hint="Remove sensitive credentials before submitting. Automatic redaction reduces risk but is not guaranteed."
+            error={validationErrors.buildLog}
+            aside={
+              <div className="flex items-center gap-3">
                 {buildLog && (
-                  <span style={{ fontSize: '11px', color: '#a4a7bd', fontFamily: 'ui-monospace, Consolas, monospace' }}>
+                  <span className="font-mono text-xs text-fg-muted">
                     {buildLog.length.toLocaleString()} / {LIMITS.BUILD_LOG_MAX_CHARS.toLocaleString()} chars
                   </span>
                 )}
-                <button
-                  type="button"
-                  aria-controls="log-file-input"
-                  onClick={() => fileInputRef.current?.click()}
-                  style={{
-                    fontSize: '12px',
-                    fontWeight: 500,
-                    color: '#9d7bff',
-                    background: 'rgba(157, 123, 255, 0.1)',
-                    border: '1px solid #433878',
-                    borderRadius: '8px',
-                    padding: '8px 14px',
-                    minHeight: '36px',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    cursor: 'pointer',
-                    whiteSpace: 'nowrap',
-                    transition: 'all 0.15s ease',
-                  }}
-                  onMouseEnter={e => {
-                    e.currentTarget.style.background = 'rgba(157, 123, 255, 0.2)';
-                    e.currentTarget.style.borderColor = '#9d7bff';
-                  }}
-                  onMouseLeave={e => {
-                    e.currentTarget.style.background = 'rgba(157, 123, 255, 0.1)';
-                    e.currentTarget.style.borderColor = '#433878';
-                  }}
-                >
-                  <Upload size={14} />
+                <Button variant="secondary" aria-controls="log-file-input" onClick={() => fileInputRef.current?.click()}>
+                  <Upload aria-hidden className="size-4" />
                   <span>Upload log</span>
-                </button>
+                </Button>
                 <input
                   id="log-file-input"
                   ref={fileInputRef}
                   type="file"
                   accept=".txt,.log"
                   onChange={handleFileUpload}
-                  style={{ display: 'none' }}
+                  className="hidden"
                   aria-label="Upload build log file"
+                  tabIndex={-1}
                 />
               </div>
-            </div>
-            <textarea
+            }
+          >
+            <TextArea
               id="build-log"
               value={buildLog}
               onChange={e => setBuildLog(e.target.value)}
@@ -442,163 +249,54 @@ export default function DiagnoseForm({ onSubmit, onRetry, initialError, isSubmit
               maxLength={LIMITS.BUILD_LOG_MAX_CHARS}
               rows={8}
               spellCheck={false}
-              aria-describedby="build-log-desc build-log-error"
+              aria-describedby={['build-log-hint', validationErrors.buildLog && 'build-log-error'].filter(Boolean).join(' ')}
               aria-invalid={!!validationErrors.buildLog}
-              style={{
-                ...inputStyle,
-                resize: 'vertical',
-                fontFamily: 'ui-monospace, Consolas, monospace',
-                fontSize: '13px',
-                lineHeight: 1.5,
-                minHeight: '180px',
-                borderColor: validationErrors.buildLog ? '#ff6b81' : 'rgba(157, 123, 255, 0.16)',
-              }}
-              onFocus={e => {
-                e.currentTarget.style.borderColor = '#9d7bff';
-                e.currentTarget.style.boxShadow = '0 0 0 3px rgba(157, 123, 255, 0.2)';
-              }}
-              onBlur={e => {
-                e.currentTarget.style.borderColor = validationErrors.buildLog ? '#ff6b81' : 'rgba(157, 123, 255, 0.16)';
-                e.currentTarget.style.boxShadow = 'none';
-              }}
+              className="min-h-44 font-mono text-sm"
             />
             {uploadError && (
-              <p role="alert" style={{ fontSize: '12px', color: '#ff6b81', margin: '4px 0 0 0' }}>
+              <p role="alert" className="text-sm font-medium text-critical">
                 {uploadError}
               </p>
             )}
-            {validationErrors.buildLog && (
-              <p id="build-log-error" role="alert" style={{ fontSize: '12px', color: '#ff6b81', margin: '4px 0 0 0' }}>
-                {validationErrors.buildLog}
-              </p>
-            )}
-            <p id="build-log-desc" style={{ fontSize: '12px', color: '#6b6e82', margin: '6px 0 0 0' }}>
-              Remove sensitive credentials before submitting. Automatic redaction reduces risk but is not guaranteed.
-            </p>
-          </div>
+          </Field>
 
-          {/* Project Context */}
-          <div>
-            <label htmlFor="project-context" style={labelStyle}>
-              Project Context
-              <span style={{ color: '#a4a7bd', fontWeight: 400, marginLeft: '6px' }}>— optional additional context</span>
-            </label>
-            <textarea
+          <Field id="project-context" label="Project Context" note="optional additional context">
+            <TextArea
               id="project-context"
               value={projectContext}
               onChange={e => setProjectContext(e.target.value)}
               placeholder="Any additional context: recent changes, previous working state, steps tried..."
               rows={3}
               maxLength={LIMITS.PROJECT_CONTEXT_MAX_CHARS}
-              style={{
-                ...inputStyle,
-                resize: 'vertical',
-                minHeight: '80px',
-              }}
-              onFocus={e => {
-                e.currentTarget.style.borderColor = '#9d7bff';
-                e.currentTarget.style.boxShadow = '0 0 0 3px rgba(157, 123, 255, 0.2)';
-              }}
-              onBlur={e => {
-                e.currentTarget.style.borderColor = 'rgba(157, 123, 255, 0.16)';
-                e.currentTarget.style.boxShadow = 'none';
-              }}
+              className="min-h-20"
             />
-          </div>
+          </Field>
 
-          {/* Integrated Workbench Toolbar & Actions (Unslopped) */}
-          <div style={{
-            borderTop: '1px solid rgba(157, 123, 255, 0.14)',
-            paddingTop: '20px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '16px',
-            flexWrap: 'wrap',
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#a4a7bd', fontSize: '12px' }}>
-              <Info size={15} style={{ color: '#9d7bff', flexShrink: 0 }} />
+          <div className="flex flex-wrap items-center justify-between gap-4 border-t border-line pt-5">
+            <p className="m-0 flex items-center gap-2 text-sm text-fg-muted">
+              <Info aria-hidden className="size-4 shrink-0 text-accent-text" />
               <span>Static analysis only. No code is executed.</span>
-            </div>
-
-            <motion.button
-              type="submit"
-              disabled={isSubmitting}
-              aria-busy={isSubmitting}
-              whileHover={{ scale: isSubmitting ? 1 : 1.02 }}
-              whileTap={{ scale: isSubmitting ? 1 : 0.98 }}
-              style={{
-                padding: '12px 28px',
-                background: isSubmitting ? '#584496' : '#9d7bff',
-                color: '#0d091a',
-                border: 'none',
-                borderRadius: '8px',
-                fontSize: '14px',
-                fontWeight: 700,
-                cursor: isSubmitting ? 'not-allowed' : 'pointer',
-                letterSpacing: '-0.01em',
-                boxShadow: '0 4px 16px rgba(157, 123, 255, 0.3)',
-                transition: 'background 150ms, box-shadow 150ms',
-                opacity: isSubmitting ? 0.7 : 1,
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '8px',
-                marginLeft: 'auto',
-              }}
-            >
-              <Play size={15} fill="currentColor" />
+            </p>
+            <Button type="submit" variant="primary" loading={isSubmitting} className="ml-auto px-7 text-base">
+              {!isSubmitting && <Play aria-hidden className="size-4 fill-current" />}
               <span>{isSubmitting ? 'Analyzing...' : 'Diagnose'}</span>
-            </motion.button>
+            </Button>
           </div>
         </div>
 
-        {/* Preset Failure Modes (Docked directly under card) */}
-        <div style={{ marginTop: '20px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-          <p style={{ fontSize: '12px', fontWeight: 600, color: '#a4a7bd', textTransform: 'uppercase', letterSpacing: '0.06em', margin: 0 }}>
-            Examples:
-          </p>
-          <div style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            gap: '8px',
-          }}>
-            {EXAMPLES.map((ex, i) => (
-              <motion.button
-                key={i}
-                type="button"
-                whileHover={{ scale: 1.04, y: -1 }}
-                whileTap={{ scale: 0.96 }}
-                onClick={() => loadExample(ex)}
-                style={{
-                  fontSize: '12px',
-                  fontWeight: 500,
-                  color: '#9d7bff',
-                  background: 'rgba(157, 123, 255, 0.08)',
-                  border: '1px solid #433878',
-                  borderRadius: '9999px',
-                  padding: '5px 13px',
-                  cursor: 'pointer',
-                  whiteSpace: 'nowrap',
-                  transition: 'background 0.15s ease, border-color 0.15s ease, color 0.15s ease',
-                }}
-                onMouseEnter={e => {
-                  e.currentTarget.style.background = 'rgba(157, 123, 255, 0.2)';
-                  e.currentTarget.style.borderColor = '#9d7bff';
-                  e.currentTarget.style.color = '#ffffff';
-                }}
-                onMouseLeave={e => {
-                  e.currentTarget.style.background = 'rgba(157, 123, 255, 0.08)';
-                  e.currentTarget.style.borderColor = '#433878';
-                  e.currentTarget.style.color = '#9d7bff';
-                }}
-              >
-                {ex.label}
-              </motion.button>
+        <div className="mt-6 flex flex-col gap-3">
+          <h2 className="m-0 text-sm font-semibold text-fg-muted">Try an example</h2>
+          <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
+            {EXAMPLES.map(ex => (
+              <li key={ex.label}>
+                <Button pill onClick={() => loadExample(ex)}>
+                  {ex.label}
+                </Button>
+              </li>
             ))}
-          </div>
+          </ul>
         </div>
       </form>
-    </motion.div>
+    </div>
   );
 }

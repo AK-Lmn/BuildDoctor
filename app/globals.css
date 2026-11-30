@@ -1,104 +1,123 @@
 @import "tailwindcss";
 
-:root {
-  /* Pitch-black canvas base with midnight purple undertone surfaces */
-  --bd-bg: #000000;
-  --bd-bg-surface: #101118;
-  --bd-bg-elevated: #171824;
-  --bd-bg-overlay: #1e1f30;
+/*
+ * BuildDoctor design tokens: the single source of truth for color, type, radius and motion.
+ * Components use only utilities generated from this block (bg-surface, text-fg-muted, ...).
+ * Every text color below meets WCAG AAA (7:1) on every surface it is used on.
+ * __tests__/design-tokens.test.ts recomputes those ratios from this file.
+ */
+@theme {
+  /* Surfaces: a pitch-black canvas with midnight-violet layers */
+  --color-canvas: #000000;
+  --color-surface: #0f1017;
+  --color-raised: #181a26;
+  --color-sunken: #07080c;
 
-  /* Borders */
-  --bd-border: rgba(157, 123, 255, 0.16);
-  --bd-border-subtle: rgba(157, 123, 255, 0.08);
-  --bd-border-prominent: rgba(157, 123, 255, 0.32);
+  /* Lines. line is decorative; line-strong draws control boundaries (>= 3:1 on surfaces). */
+  --color-line: #2c2850;
+  --color-line-strong: #7d6fc0;
 
-  /* Typography (WCAG AAA Compliant on pitch black) */
-  --bd-text-primary: #ffffff;
-  --bd-text-secondary: #a4a7bd;
-  --bd-text-muted: #6b6e82;
+  /* Text */
+  --color-fg: #ffffff;
+  --color-fg-muted: #b8bbd0;
 
-  /* Signature Lilac / Lavender */
-  --bd-lilac: #9d7bff;
-  --bd-lilac-hover: #b59aff;
-  --bd-lilac-dim: #7054c4;
-  --bd-lilac-subtle: rgba(157, 123, 255, 0.12);
-  --bd-lilac-border: #433878;
+  /* Brand lilac. accent fills buttons (dark text on it); accent-text is for lilac text on dark. */
+  --color-accent: #b59aff;
+  --color-accent-hover: #c4aeff;
+  --color-accent-active: #a98ef9;
+  --color-accent-text: #b9a2ff;
+  --color-on-accent: #0d091a;
 
-  /* Diagnostic Accents (Preserved & Harmonized) */
-  --bd-amber: #f59e0b;
-  --bd-amber-dim: #92400e;
-  --bd-amber-subtle: rgba(245, 158, 11, 0.12);
+  /* Severity and status. Used as text on dark surfaces and, at low alpha, as tinted fills. */
+  --color-critical: #ff8a9b;
+  --color-high: #ffa45c;
+  --color-medium: #ffd24d;
+  --color-low: #5eecaa;
+  --color-info: #7fd7f0;
+  --color-on-critical: #1a0408;
 
-  --bd-cyan: #9d7bff; /* mapped to lilac accent */
-  --bd-cyan-dim: #7054c4;
-  --bd-cyan-subtle: rgba(157, 123, 255, 0.12);
+  /* Shape */
+  --radius-control: 0.5rem;
+  --radius-card: 0.75rem;
 
-  --bd-red: #ff6b81;
-  --bd-red-dim: #991b1b;
-  --bd-red-subtle: rgba(255, 107, 129, 0.12);
+  /* Type: next/font injects --font-inter / --font-jetbrains on <html>. */
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, "Cascadia Code", Consolas, monospace;
 
-  --bd-green: #55e6a5;
-  --bd-green-dim: #065f46;
-  --bd-green-subtle: rgba(85, 230, 165, 0.12);
+  /* Elevation */
+  --shadow-card: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 16px 32px -12px rgb(0 0 0 / 0.7);
 
-  --bd-yellow: #fbbf24;
-  --bd-slate: #232533;
+  /* Motion */
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-fade-in: fade-in 0.25s var(--ease-out-expo);
+  --animate-spin-fast: spin 1s linear infinite;
+  --animate-scan: scan 2.4s ease-in-out infinite;
+  --animate-telemetry: telemetry 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+
+  @keyframes fade-in {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes telemetry {
+    to { stroke-dashoffset: -144; }
+  }
+  @keyframes scan {
+    0% { transform: translateY(-100%); opacity: 0; }
+    50% { opacity: 0.6; }
+    100% { transform: translateY(100%); opacity: 0; }
+  }
 }
 
-@theme inline {
-  --color-background: var(--bd-bg);
-  --color-foreground: var(--bd-text-primary);
-}
+@layer base {
+  html {
+    background: var(--color-canvas);
+    color: var(--color-fg);
+    color-scheme: dark;
+    font-family: var(--font-sans);
+    font-size: 16px;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-size-adjust: 100%;
+  }
 
-* {
-  box-sizing: border-box;
-}
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--color-canvas);
+    color: var(--color-fg);
+    line-height: 1.6;
+  }
 
-html {
-  background: var(--bd-bg);
-  color: var(--bd-text-primary);
-  font-family: var(--font-mono), ui-monospace, 'JetBrains Mono', 'Fira Code', Consolas, 'Courier New', monospace;
-  font-size: 14px;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
+  code, pre, kbd, samp {
+    font-family: var(--font-mono);
+  }
 
-body {
-  background: var(--bd-bg);
-  color: var(--bd-text-primary);
-  margin: 0;
-  padding: 0;
-  min-height: 100vh;
-  font-family: var(--font-sans), ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;
-}
+  /* One visible focus treatment for every interactive element. */
+  :focus-visible {
+    outline: 3px solid var(--color-accent);
+    outline-offset: 2px;
+  }
 
-/* Scrollbars */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-::-webkit-scrollbar-track {
-  background: var(--bd-bg-surface);
-}
-::-webkit-scrollbar-thumb {
-  background: rgba(157, 123, 255, 0.2);
-  border-radius: 3px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: var(--bd-lilac);
-}
+  /* Browser surfaces that belong to the palette, not to the user agent. */
+  ::selection {
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+  }
+  input, textarea {
+    caret-color: var(--color-accent);
+  }
+  ::placeholder {
+    color: var(--color-fg-muted);
+    opacity: 0.85;
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line-strong) var(--color-surface);
+  }
 
-/* Focus rings (Lilac accessible ring) */
-:focus-visible {
-  outline: 2px solid var(--bd-lilac);
-  outline-offset: 2px;
-  border-radius: 6px;
-}
-
-/* Transitions */
-@media (prefers-reduced-motion: no-preference) {
-  .transition-all {
-    transition-duration: 150ms;
+  html, body {
+    overflow-x: hidden;
+    max-width: 100vw;
   }
 }
 
@@ -108,105 +127,5 @@ body {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
-  }
-  .animate-fade-in,
-  .animate-slide-in {
-    opacity: 1 !important;
-    transform: none !important;
-    animation: none !important;
-  }
-}
-
-/* Prevent horizontal overflow at page level */
-html, body {
-  overflow-x: hidden;
-  max-width: 100vw;
-}
-
-/* Code blocks */
-code, pre {
-  font-family: ui-monospace, 'JetBrains Mono', 'Fira Code', Consolas, monospace;
-}
-
-/* Animations & Micro-Interactions */
-@keyframes pulse-lilac {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.5; transform: scale(0.96); }
-}
-
-@keyframes spin-slow {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
-@keyframes fade-in {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-@keyframes slide-in {
-  from { opacity: 0; transform: translateX(-8px); }
-  to { opacity: 1; transform: translateX(0); }
-}
-
-@keyframes telemetryShimmer {
-  0% { background-position: -200% 0; }
-  100% { background-position: 200% 0; }
-}
-
-@keyframes radarScan {
-  0% { transform: translateY(-100%); opacity: 0; }
-  50% { opacity: 0.6; }
-  100% { transform: translateY(100%); opacity: 0; }
-}
-
-@keyframes subtleFloat {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-3px); }
-}
-
-.animate-pulse-lilac {
-  animation: pulse-lilac 2s ease-in-out infinite;
-}
-
-.animate-fade-in {
-  animation: fade-in 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.animate-slide-in {
-  animation: slide-in 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.animate-float {
-  animation: subtleFloat 3s ease-in-out infinite;
-}
-
-/* Diagnostic Active Radar Scan on Code & Panels */
-.radar-scan-overlay {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 2px;
-  background: linear-gradient(90deg, transparent, #9d7bff, #b59aff, transparent);
-  box-shadow: 0 0 12px #9d7bff;
-  animation: radarScan 2.4s ease-in-out infinite;
-  pointer-events: none;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-.animate-spin-fast {
-  animation: spin 1s linear infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .animate-spin-fast,
-  .animate-pulse-lilac,
-  .animate-float,
-  .radar-scan-overlay {
-    animation: none !important;
   }
 }

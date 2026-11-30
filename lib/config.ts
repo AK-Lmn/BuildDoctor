@@ -28,6 +28,8 @@ export const LIMITS = {
 
   // AI
   AI_TIMEOUT_MS: 8_000,
+  /** Reasoning models are slower; they get a longer budget before falling back to the fast tier. */
+  AI_REASONING_TIMEOUT_MS: 15_000,
   TOTAL_REQUEST_TIMEOUT_MS: 30_000,
 
   // Response
@@ -44,8 +46,20 @@ export const LIMITS = {
 export const ALLOWED_UPLOAD_TYPES = ['text/plain', 'text/x-log', 'application/octet-stream'];
 export const ALLOWED_UPLOAD_EXTENSIONS = ['.txt', '.log'];
 
-/** Gemini model — centralized, server-only */
-export const GEMINI_MODEL = 'gemini-3.5-flash';
+/** Default Gemini models per tier — centralized, server-only. */
+export const DEFAULT_FAST_MODEL = 'gemini-3.5-flash';
+export const DEFAULT_REASONING_MODEL = 'gemini-2.5-pro';
+
+/** Kept for existing imports; the fast tier is the default model. */
+export const GEMINI_MODEL = DEFAULT_FAST_MODEL;
+
+/** Read at call time so deployments can override tiers with env vars without a rebuild. */
+export function getGeminiModels(): { fast: string; reasoning: string } {
+  return {
+    fast: process.env.GEMINI_FAST_MODEL || DEFAULT_FAST_MODEL,
+    reasoning: process.env.GEMINI_REASONING_MODEL || DEFAULT_REASONING_MODEL,
+  };
+}
 
 /** Supported deployment platforms */
 export const PLATFORMS = [

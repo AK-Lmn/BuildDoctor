@@ -201,6 +201,12 @@ export function rankCandidateFiles(items: GitHubTreeItem[], referencedFiles: Set
   }
 }
 
+/** Real progress milestones, reported as each GitHub request actually completes. */
+export type RepoProgress =
+  | { stage: 'metadata'; fullName: string; defaultBranch: string }
+  | { stage: 'tree'; treeItems: number; candidates: number }
+  | { stage: 'files'; fetched: number; total: number };
+
 // ── Main fetch function ───────────────────────────────────────────────────────
 
 export async function fetchRepository(
@@ -208,7 +214,8 @@ export async function fetchRepository(
   repo: string,
   ref: string | undefined,
   referencedFiles: Set<string>,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  onProgress?: (progress: RepoProgress) => void
 ): Promise<GitHubFetchResult> {
   const authenticated = !!process.env.GITHUB_TOKEN;
   const headers = getAuthHeaders();
@@ -259,6 +266,7 @@ export async function fetchRepository(
   };
 
   const resolvedRef = ref ?? metaData.default_branch;
+  onProgress?.({ stage: 'metadata', fullName: metadata.fullName, defaultBranch: metadata.defaultBranch });
 
   // 2. Fetch recursive Git tree
   const treeUrl = `${GITHUB_API_BASE}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/trees/${encodeURIComponent(resolvedRef)}?recursive=1`;
@@ -287,6 +295,7 @@ export async function fetchRepository(
   candidates.splice(0, candidates.length, ...rankCandidateFiles(candidates, referencedFiles));
 
   const toFetch = candidates.slice(0, LIMITS.FETCHED_FILES_MAX);
+  onProgress?.({ stage: 'tree', treeItems: rawTree.length, candidates: toFetch.length });
 
   // Fetch in batches
   for (let i = 0; i < toFetch.length; i += LIMITS.GITHUB_CONCURRENT_FETCHES) {
@@ -328,6 +337,7 @@ export async function fetchRepository(
         totalChars += file.content.length;
       }
     }
+    onProgress?.({ stage: 'files', fetched: Math.min(i + batch.length, toFetch.length), total: toFetch.length });
   }
 
   return {

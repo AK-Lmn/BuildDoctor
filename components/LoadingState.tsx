@@ -1,226 +1,113 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Loader2, CheckCircle2, Clock, GitBranch, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, GitBranch, Loader2, ShieldCheck } from 'lucide-react';
 import BuildDoctorMark from './BuildDoctorMark';
+import { Badge, toneFor } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/cn';
+import { STAGE_LABELS } from '@/lib/stages';
+import type { DeterministicFinding } from '@/lib/types';
+import type { StepState } from './use-diagnosis';
 
 interface Props {
-  stages: readonly string[];
-  currentStage: number;
-  elapsedMs: number;
+  /** Real pipeline steps, driven by server events. */
+  steps: StepState[];
+  liveFindings: DeterministicFinding[];
   repositoryUrl?: string;
   platform?: string;
   hasGithubAuth: boolean;
   onCancel: () => void;
 }
 
-function formatElapsed(ms: number): string {
-  if (ms < 1000) return `${ms}ms`;
-  return `${(ms / 1000).toFixed(1)}s`;
+function formatDuration(ms: number): string {
+  return ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`;
 }
 
-export default function LoadingState({
-  stages,
-  currentStage,
-  elapsedMs,
-  repositoryUrl,
-  platform,
-  hasGithubAuth,
-  onCancel,
-}: Props) {
+export default function LoadingState({ steps, liveFindings, repositoryUrl, platform, hasGithubAuth, onCancel }: Props) {
+  const done = steps.filter(step => step.status === 'done').length;
+
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      aria-label="Analyzing build failure"
-      className="animate-fade-in"
-      style={{
-        maxWidth: '560px',
-        margin: '48px auto',
-        textAlign: 'center',
-      }}
-    >
-      {/* Animated mark */}
-      <div style={{ marginBottom: '32px' }}>
-        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '20px' }}>
-          <BuildDoctorMark size={64} isAnalyzing={true} />
-        </div>
-        <h2 style={{
-          fontSize: '22px',
-          fontWeight: 700,
-          color: '#ffffff',
-          margin: '0 0 8px 0',
-          letterSpacing: '-0.02em',
-        }}>
-          Diagnosing build failure
-        </h2>
-        <motion.p
-          key={stages[currentStage]}
-          initial={{ opacity: 0, y: 4 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.2 }}
-          style={{ color: '#a4a7bd', fontSize: '14px', margin: 0 }}
-        >
-          {stages[currentStage] ?? 'Processing...'}
-        </motion.p>
+    <div role="status" aria-live="polite" aria-label="Analyzing build failure" className="mx-auto my-12 max-w-xl animate-fade-in text-center">
+      <div className="mb-8 flex flex-col items-center gap-4">
+        <BuildDoctorMark size={64} isAnalyzing />
+        <h1 className="text-2xl font-bold tracking-tight text-fg">Diagnosing build failure</h1>
+        <p className="m-0 text-sm text-fg-muted">
+          {steps.length === 0 ? 'Connecting' : `Step ${Math.min(done + 1, steps.length)} of ${steps.length}`}
+        </p>
       </div>
 
-      {/* Stages card with subtle scanning light */}
-      <div style={{
-        background: '#101118',
-        border: '1px solid rgba(157, 123, 255, 0.2)',
-        borderRadius: '16px',
-        padding: '20px',
-        textAlign: 'left',
-        marginBottom: '24px',
-        boxShadow: '0 20px 40px rgba(0,0,0,0.6)',
-        position: 'relative',
-        overflow: 'hidden',
-      }}>
-        {/* Animated radar scan line across the card */}
-        <div className="radar-scan-overlay" />
-        {stages.map((stage, i) => {
-          const isDone = i < currentStage;
-          const isCurrent = i === currentStage;
-          const isPending = i > currentStage;
-
+      <ol className="relative mb-6 list-none overflow-hidden rounded-card border border-line bg-surface p-5 text-left shadow-card">
+        <div aria-hidden className="absolute inset-x-0 top-0 h-0.5 animate-scan bg-accent shadow-[0_0_12px_var(--color-accent)]" />
+        {steps.map(step => {
+          const isDone = step.status === 'done';
+          const isActive = step.status === 'active';
+          const label = isDone ? STAGE_LABELS[step.stage].done : STAGE_LABELS[step.stage].active;
           return (
-            <motion.div
-              key={stage}
-              initial={{ opacity: 0, x: -6 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ delay: i * 0.05, duration: 0.2 }}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '12px',
-                padding: '8px 0',
-                color: isDone ? '#55e6a5' : isCurrent ? '#9d7bff' : '#6b6e82',
-                fontSize: '13px',
-                fontFamily: 'ui-monospace, Consolas, monospace',
-                transition: 'color 200ms ease',
-              }}
+            <li
+              key={step.stage}
+              data-status={step.status}
+              aria-current={isActive ? 'step' : undefined}
+              className={cn(
+                'flex items-center gap-3 py-2 font-mono text-sm transition-colors duration-200',
+                isDone && 'text-low',
+                isActive && 'text-fg',
+                step.status === 'pending' && 'text-fg-muted'
+              )}
             >
-              <span style={{ width: '18px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+              <span className="flex size-5 shrink-0 items-center justify-center">
                 {isDone ? (
-                  <CheckCircle2 size={16} style={{ color: '#55e6a5' }} />
-                ) : isCurrent ? (
-                  <Loader2 size={16} className="animate-spin-fast" style={{ color: '#9d7bff' }} />
+                  <CheckCircle2 aria-hidden className="size-4" />
+                ) : isActive ? (
+                  <Loader2 aria-hidden className="size-4 animate-spin-fast text-accent-text" />
                 ) : (
-                  <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#6b6e82' }} />
+                  <span aria-hidden className="size-1.5 rounded-full bg-fg-muted" />
                 )}
               </span>
-              <span
-                style={{
-                  fontWeight: isCurrent ? 600 : 400,
-                  opacity: isPending ? 0.45 : 1,
-                  color: isCurrent ? '#ffffff' : undefined,
-                  transition: 'all 200ms ease',
-                }}
-              >
-                {stage}
+              <span className={cn('flex-1', isActive && 'font-semibold')}>
+                {label}
+                {isDone && step.detail && <span className="ml-2 font-normal text-fg-muted">{step.detail}</span>}
               </span>
-            </motion.div>
+              {isDone && step.durationMs !== undefined && <span className="text-xs text-fg-muted">{formatDuration(step.durationMs)}</span>}
+            </li>
           );
         })}
-      </div>
+      </ol>
 
-      {/* Metadata */}
-      <div style={{
-        display: 'flex',
-        gap: '8px',
-        justifyContent: 'center',
-        flexWrap: 'wrap',
-        marginBottom: '24px',
-        fontSize: '12px',
-        fontFamily: 'ui-monospace, Consolas, monospace',
-      }}>
+      {liveFindings.length > 0 && (
+        <div aria-live="polite" className="mb-6 text-left">
+          <p className="mb-2 text-sm text-fg-muted">
+            {liveFindings.length} issue{liveFindings.length === 1 ? '' : 's'} found so far
+          </p>
+          <ul className="m-0 flex list-none flex-col gap-2 p-0">
+            {liveFindings.map(finding => (
+              <li key={finding.id} className="flex items-baseline gap-3 text-sm text-fg">
+                <Badge tone={toneFor(finding.severity)} className="min-w-20 justify-center">
+                  {finding.severity}
+                </Badge>
+                <span>{finding.title}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <div className="mb-6 flex flex-wrap justify-center gap-2 font-mono text-xs">
         {repositoryUrl && (
-          <span style={{
-            background: 'rgba(157, 123, 255, 0.08)',
-            border: '1px solid #433878',
-            borderRadius: '9999px',
-            padding: '4px 12px',
-            color: '#9d7bff',
-            maxWidth: '220px',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-          }}>
-            <GitBranch size={13} />
-            <span>{repositoryUrl.replace('https://github.com/', '')}</span>
+          <span className="inline-flex max-w-56 items-center gap-1.5 truncate rounded-full border border-line-strong px-3 py-1 text-accent-text">
+            <GitBranch aria-hidden className="size-3.5 shrink-0" />
+            <span className="truncate">{repositoryUrl.replace('https://github.com/', '')}</span>
           </span>
         )}
-        {platform && (
-          <span style={{
-            background: '#101118',
-            border: '1px solid rgba(157, 123, 255, 0.16)',
-            borderRadius: '9999px',
-            padding: '4px 12px',
-            color: '#a4a7bd',
-          }}>
-            {platform}
-          </span>
-        )}
-        <span style={{
-          background: '#101118',
-          border: '1px solid rgba(157, 123, 255, 0.16)',
-          borderRadius: '9999px',
-          padding: '4px 12px',
-          color: '#ffffff',
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: '6px',
-        }}>
-          <Clock size={13} style={{ color: '#9d7bff' }} />
-          <span>{formatElapsed(elapsedMs)}</span>
-        </span>
-        <span style={{
-          background: '#101118',
-          border: '1px solid rgba(157, 123, 255, 0.16)',
-          borderRadius: '9999px',
-          padding: '4px 12px',
-          color: hasGithubAuth ? '#55e6a5' : '#a4a7bd',
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: '6px',
-        }}>
-          <ShieldCheck size={13} style={{ color: hasGithubAuth ? '#55e6a5' : '#a4a7bd' }} />
+        {platform && <span className="rounded-full border border-line px-3 py-1 text-fg-muted">{platform}</span>}
+        <span className={cn('inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1', hasGithubAuth ? 'text-low' : 'text-fg-muted')}>
+          <ShieldCheck aria-hidden className="size-3.5" />
           <span>GitHub: {hasGithubAuth ? 'authenticated' : 'public rate limit'}</span>
         </span>
       </div>
 
-      {/* Cancel */}
-      <button
-        onClick={onCancel}
-        aria-label="Cancel analysis"
-        style={{
-          padding: '8px 24px',
-          background: 'transparent',
-          border: '1px solid rgba(157, 123, 255, 0.2)',
-          borderRadius: '9999px',
-          color: '#a4a7bd',
-          fontSize: '13px',
-          cursor: 'pointer',
-          transition: 'all 0.15s ease',
-        }}
-        onMouseEnter={e => { e.currentTarget.style.borderColor = '#ff6b81'; e.currentTarget.style.color = '#ff6b81'; }}
-        onMouseLeave={e => { e.currentTarget.style.borderColor = 'rgba(157, 123, 255, 0.2)'; e.currentTarget.style.color = '#a4a7bd'; }}
-      >
+      <Button variant="secondary" pill onClick={onCancel} aria-label="Cancel analysis">
         Cancel
-      </button>
-
-      {/* CSS for spin animation */}
-      <style>{`
-        @keyframes spin {
-          from { transform: rotate(0deg); }
-          to { transform: rotate(360deg); }
-        }
-      `}</style>
+      </Button>
     </div>
   );
 }

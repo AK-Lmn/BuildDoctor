@@ -5,15 +5,19 @@
 
 import { GoogleGenAI } from '@google/genai';
 import { z } from 'zod';
-import { GEMINI_MODEL, LIMITS } from './config';
+import { LIMITS, getGeminiModels } from './config';
+import { routeModel } from './model-router';
+import { getCache, hashPrompt } from './ai-cache';
 import { extractLogExcerpt } from './log-normalizer';
 import { DiagnosisReport, DiagnosticCategory, Severity, Confidence } from './types';
+import { labelAiPatches, toSuggestedPatches } from './patches';
 import type {
   NormalizedLog,
   ProjectSnapshot,
   DeterministicFinding,
   DiagnoseInput,
   AiSynthesisState,
+  AiMeta,
 } from './types';
 import type { GitHubFile } from './github/client';
 
@@ -91,8 +95,16 @@ function buildPrompt(
     .slice(0, LIMITS.REPO_CONTEXT_MAX_CHARS);
 
   const deterministicSummary = deterministicFindings
-    .map(f => `- [${f.severity.toUpperCase()}] ${f.category}: ${f.title}`)
+    .map(f => {
+      const fix = f.patches?.length ? ` | verified diff available for: ${f.patches.map(p => p.file).join(', ')}` : '';
+      const cmds = f.commands?.length ? ` | commands: ${f.commands.join(' && ')}` : '';
+      return `- [${f.severity.toUpperCase()}] ${f.ruleId ?? f.category}: ${f.title}${fix}${cmds}`;
+    })
     .join('\n');
+  const repoAnalyzed = files.length > 0;
+  const patchPolicy = repoAnalyzed
+    ? '- Do NOT output suggestedPatches. Verified patches come from deterministic rules and are attached separately. Your job is to explain why the failure happens, order the repair plan, and flag risks. Do not restate or rewrite the rule diffs.'
+    : `- No repository was provided, so no rule could generate a patch. suggestedPatches is optional here: include at most ${LIMITS.PATCHES_MAX} small, conservative suggestions only when the log gives you a concrete file and fix. They will be shown to the user as unverified.`;
 
   return `You are BuildDoctor, a build-failure diagnostic assistant for JavaScript and TypeScript projects.
 
@@ -107,6 +119,7 @@ IMPORTANT EPISTEMIC RULES:
 - Do not recommend --force or --legacy-peer-deps as the primary solution
 - Do not recommend disabling TypeScript or ESLint broadly
 - Patches are advisory only — label risky ones clearly
+${patchPolicy}
 
 PLATFORM: ${input.platform}
 REPOSITORY: ${input.repositoryUrl ?? 'Not provided'}
@@ -131,7 +144,7 @@ Based on the above evidence, provide a structured diagnosis.
 LIMITS:
 - evidence: maximum ${LIMITS.EVIDENCE_MAX} items
 - repairPlan: maximum 8 steps
-- suggestedPatches: maximum ${LIMITS.PATCHES_MAX} (small diffs only, not full file replacements)
+- suggestedPatches: ${repoAnalyzed ? 'omit' : `maximum ${LIMITS.PATCHES_MAX} (small diffs only, not full file replacements)`}
 - unresolvedQuestions: list what additional information would help
 - limitations: list what you cannot determine from the available evidence
 
@@ -157,10 +170,20 @@ function normalizeAiResponse(value: unknown): unknown {
   return report;
 }
 
-function removeInvalidPatches(report: z.infer<typeof AiDiagnosisSchema>, files: GitHubFile[]) {
-  const paths = new Set(files.map(file => file.path));
-  const suggestedPatches = (report.suggestedPatches ?? []).filter(patch => paths.has(patch.file));
-  return { ...report, suggestedPatches, removed: suggestedPatches.length !== (report.suggestedPatches ?? []).length };
+/**
+ * Patch policy. A repository was analyzed: rules own the patches, AI-authored ones are discarded.
+ * Log-only: AI patches are kept but labeled as unverified.
+ */
+function resolvePatches(report: z.infer<typeof AiDiagnosisSchema>, files: GitHubFile[], findings: DeterministicFinding[]) {
+  const rulePatches = toSuggestedPatches(findings);
+  const aiPatches = report.suggestedPatches ?? [];
+  if (files.length > 0) {
+    return { suggestedPatches: rulePatches, removed: aiPatches.length > 0 };
+  }
+  return {
+    suggestedPatches: [...rulePatches, ...labelAiPatches(aiPatches)].slice(0, LIMITS.PATCHES_MAX),
+    removed: false,
+  };
 }
 
 // ── Main adapter ──────────────────────────────────────────────────────────────
@@ -173,6 +196,34 @@ export interface GeminiAdapterResult {
   httpStatus?: number;
   parsingFailed: boolean;
   evidenceValidationRemoved: boolean;
+  /** Which model handled the request and whether it came from cache. Absent when AI is not configured. */
+  meta?: AiMeta;
+}
+
+interface CachedSynthesis {
+  report: z.infer<typeof DiagnosisReport>;
+  meta: AiMeta;
+  evidenceValidationRemoved: boolean;
+}
+
+function createClient(apiKey: string): GoogleGenAI {
+  // GEMINI_BASE_URL lets self-hosters route through a proxy or gateway.
+  const baseUrl = process.env.GEMINI_BASE_URL;
+  return new GoogleGenAI({ apiKey, ...(baseUrl ? { httpOptions: { baseUrl } } : {}) });
+}
+
+async function generateJson(ai: GoogleGenAI, model: string, contents: string, timeoutMs: number, signal?: AbortSignal): Promise<unknown> {
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  const combined = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+  // The installed SDK does not expose an AbortSignal request option, so the race enforces the budget.
+  const response = await awaitWithSignal(ai.models.generateContent({
+    model,
+    contents,
+    config: { responseMimeType: 'application/json', responseJsonSchema: AiDiagnosisJsonSchema },
+  }), combined);
+  const text = response.text;
+  if (!text) throw new Error('Empty response from AI');
+  return normalizeAiResponse(JSON.parse(text));
 }
 
 export async function runGeminiDiagnosis(
@@ -189,41 +240,53 @@ export async function runGeminiDiagnosis(
     return deterministicFallback('not-configured', deterministicFindings);
   }
 
-  const ai = new GoogleGenAI({ apiKey });
-
+  const ai = createClient(apiKey);
+  const models = getGeminiModels();
+  const decision = routeModel({ log, snapshot, findings: deterministicFindings });
   const prompt = buildPrompt(input, log, snapshot, deterministicFindings, files);
+  const meta: AiMeta = { tier: decision.tier, model: decision.model, reason: decision.reason, cached: false, fellBack: false };
+
+  // Identical prompt + model => identical answer. Skip the model entirely.
+  const cache = getCache<CachedSynthesis>('ai-synthesis');
+  const cacheKey = hashPrompt(decision.model, prompt);
+  const hit = await cache.get(cacheKey);
+  if (hit) {
+    return {
+      report: hit.report, usedAI: true, state: 'used', repairAttempted: false, parsingFailed: false,
+      evidenceValidationRemoved: hit.evidenceValidationRemoved, meta: { ...hit.meta, cached: true },
+    };
+  }
 
   let rawResponse: unknown;
   let repairAttempted = false;
   let parsingFailed = false;
 
-  // First attempt
-  try {
-    const timeoutSignal = AbortSignal.timeout(LIMITS.AI_TIMEOUT_MS);
-    const combinedSignal = signal
-      ? AbortSignal.any([signal, timeoutSignal])
-      : timeoutSignal;
+  // First attempt on the routed tier. A failed reasoning call degrades to the fast tier instead of failing the request.
+  const attempts: Array<{ model: string; timeoutMs: number }> = [{
+    model: decision.model,
+    timeoutMs: decision.tier === 'reasoning' ? LIMITS.AI_REASONING_TIMEOUT_MS : LIMITS.AI_TIMEOUT_MS,
+  }];
+  if (decision.tier === 'reasoning') attempts.push({ model: models.fast, timeoutMs: LIMITS.AI_TIMEOUT_MS });
 
-    const response = await awaitWithSignal(ai.models.generateContent({
-      model: GEMINI_MODEL,
-      contents: prompt,
-      config: {
-        responseMimeType: 'application/json',
-        responseJsonSchema: AiDiagnosisJsonSchema,
-      },
-    }), combinedSignal);
-
-    const text = response.text;
-    if (!text) throw new Error('Empty response from AI');
-
-    rawResponse = normalizeAiResponse(JSON.parse(text));
-    void combinedSignal; // The installed SDK does not expose an AbortSignal request option.
-  } catch (err) {
-    if ((err as Error).name === 'AbortError') {
-      return deterministicFallback('timeout', deterministicFindings);
+  let lastError: unknown;
+  for (const [index, attempt] of attempts.entries()) {
+    try {
+      rawResponse = await generateJson(ai, attempt.model, prompt, attempt.timeoutMs, signal);
+      meta.model = attempt.model;
+      meta.fellBack = index > 0;
+      lastError = undefined;
+      break;
+    } catch (err) {
+      lastError = err;
+      if (signal?.aborted) break; // The caller cancelled; do not spend another call.
     }
-    parsingFailed = err instanceof SyntaxError;
-    return deterministicFallback(parsingFailed ? 'invalid-structured-output' : 'provider-error', deterministicFindings, { parsingFailed, httpStatus: getHttpStatus(err) });
+  }
+  if (lastError !== undefined) {
+    if ((lastError as Error).name === 'AbortError') {
+      return deterministicFallback('timeout', deterministicFindings, { meta });
+    }
+    parsingFailed = lastError instanceof SyntaxError;
+    return deterministicFallback(parsingFailed ? 'invalid-structured-output' : 'provider-error', deterministicFindings, { parsingFailed, httpStatus: getHttpStatus(lastError), meta });
   }
 
   // Validate with Zod
@@ -231,7 +294,7 @@ export async function runGeminiDiagnosis(
   if (!parsed.success) logSchemaIssues(parsed.error, 'initial');
 
   if (!parsed.success) {
-    // One repair attempt — ask Gemini to fix the structure
+    // One repair attempt. Structure repair is mechanical validation, so it always runs on the fast model.
     repairAttempted = true;
     try {
       const repairPrompt = `Correct this JSON object to match the provided AI diagnosis schema. Return only the corrected object.
@@ -243,30 +306,18 @@ ${JSON.stringify(rawResponse).slice(0, 2000)}
 
 Return only valid JSON.`;
 
-      const repairResp = await awaitWithSignal(ai.models.generateContent({
-        model: GEMINI_MODEL,
-        contents: repairPrompt,
-        config: {
-          responseMimeType: 'application/json',
-          responseJsonSchema: AiDiagnosisJsonSchema,
-        },
-      }), signal ? AbortSignal.any([signal, AbortSignal.timeout(LIMITS.AI_TIMEOUT_MS)]) : AbortSignal.timeout(LIMITS.AI_TIMEOUT_MS));
-
-      const repairText = repairResp.text;
-      if (repairText) {
-        rawResponse = normalizeAiResponse(JSON.parse(repairText));
-        parsed = AiDiagnosisSchema.safeParse(rawResponse);
-        if (!parsed.success) logSchemaIssues(parsed.error, 'repair');
-      }
+      rawResponse = await generateJson(ai, models.fast, repairPrompt, LIMITS.AI_TIMEOUT_MS, signal);
+      parsed = AiDiagnosisSchema.safeParse(rawResponse);
+      if (!parsed.success) logSchemaIssues(parsed.error, 'repair');
     } catch {
       // Repair failed — fall through to deterministic fallback
     }
   }
 
-  if (!parsed.success) return deterministicFallback('invalid-structured-output', deterministicFindings, { repairAttempted, parsingFailed });
+  if (!parsed.success) return deterministicFallback('invalid-structured-output', deterministicFindings, { repairAttempted, parsingFailed, meta });
 
-  // Post-process: validate evidence references
-  const validated = removeInvalidPatches(parsed.data, files);
+  // Post-process: apply the patch policy (rules own patches; AI patches only when no repository)
+  const validated = { ...parsed.data, ...resolvePatches(parsed.data, files, deterministicFindings) };
 
   // Map to DiagnosisReport, adding IDs and usedAI
   let report: z.infer<typeof DiagnosisReport>;
@@ -279,10 +330,11 @@ Return only valid JSON.`;
       severityCounts: computeSeverityCounts(validated),
     });
   } catch {
-    return deterministicFallback('invalid-structured-output', deterministicFindings, { repairAttempted, parsingFailed: true });
+    return deterministicFallback('invalid-structured-output', deterministicFindings, { repairAttempted, parsingFailed: true, meta });
   }
 
-  return { report, usedAI: true, state: 'used', repairAttempted, parsingFailed: false, evidenceValidationRemoved: validated.removed };
+  await cache.set(cacheKey, { report, meta: { ...meta }, evidenceValidationRemoved: validated.removed });
+  return { report, usedAI: true, state: 'used', repairAttempted, parsingFailed: false, evidenceValidationRemoved: validated.removed, meta };
 }
 
 function deterministicFallback(
@@ -341,7 +393,9 @@ export function buildDeterministicReport(
   findings: DeterministicFinding[],
   aiState: Exclude<AiSynthesisState, 'used'> = 'not-configured'
 ): z.infer<typeof DiagnosisReport> {
-  const aiMessage = aiState === 'not-configured'
+  const aiMessage = aiState === 'pending'
+    ? 'AI synthesis is still running — this is the deterministic report.'
+    : aiState === 'not-configured'
     ? 'AI analysis was not performed — provide a GEMINI_API_KEY for full diagnosis.'
     : aiState === 'invalid-structured-output'
       ? 'The AI response could not be validated, so deterministic findings were returned.'
@@ -403,16 +457,17 @@ export function buildDeterministicReport(
       description: f.summary,
       severity: f.severity,
     })),
-    repairPlan: [
-      {
-        order: 1,
-        title: primary.title,
-        description: primary.recommendedAction,
-        risk: 'low' as const,
-        expectedOutcome: 'The primary identified issue will be resolved.',
-      },
-    ],
-    suggestedPatches: [],
+    // One step per finding, most severe first. Rule-provided commands and files are copied verbatim.
+    repairPlan: findings.slice(0, 8).map((finding, index) => ({
+      order: index + 1,
+      title: finding.title.slice(0, 200),
+      description: finding.recommendedAction,
+      risk: 'low' as const,
+      ...(finding.patches?.length ? { files: [...new Set(finding.patches.map(p => p.file))] } : {}),
+      ...(finding.commands?.length ? { commands: finding.commands } : {}),
+      expectedOutcome: index === 0 ? 'The primary identified issue will be resolved.' : 'This contributing issue will be resolved.',
+    })),
+    suggestedPatches: toSuggestedPatches(findings),
     verificationCommands: [
       {
         command: 'npm run build',

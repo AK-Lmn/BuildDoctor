@@ -108,12 +108,42 @@ export const RepairStep = z.object({
 });
 export type RepairStep = z.infer<typeof RepairStep>;
 
+/** Structured unified-diff hunk. `lines` carry their ' ', '-' or '+' prefix. */
+export const PatchHunk = z.object({
+  oldStart: z.number().int().nonnegative(),
+  oldLines: z.number().int().nonnegative(),
+  newStart: z.number().int().nonnegative(),
+  newLines: z.number().int().nonnegative(),
+  lines: z.array(z.string()),
+});
+export type PatchHunk = z.infer<typeof PatchHunk>;
+
+/** Patch emitted by a deterministic rule. Verified: the rule passes once it is applied. */
+export const RulePatch = z.object({
+  file: z.string().max(500),
+  op: z.enum(['modify', 'delete']),
+  description: z.string().max(500),
+  confidence: Confidence,
+  diff: z.string().max(20_000),
+  hunks: z.array(PatchHunk),
+});
+export type RulePatch = z.infer<typeof RulePatch>;
+
+export const AI_PATCH_LABEL = 'AI-suggested, not verified — check before running.';
+
 export const SuggestedPatch = z.object({
   file: z.string().max(500),
   rationale: z.string().max(1000),
   before: z.string().max(2000).optional(),
   after: z.string().max(2000),
   confidence: Confidence,
+  /** 'rule' patches come from a deterministic rule; 'ai' patches are unverified model output. */
+  source: z.enum(['rule', 'ai']).optional(),
+  ruleId: z.string().optional(),
+  /** Unified diff, present for rule patches. */
+  diff: z.string().max(20_000).optional(),
+  op: z.enum(['modify', 'delete']).optional(),
+  label: z.string().max(200).optional(),
 });
 export type SuggestedPatch = z.infer<typeof SuggestedPatch>;
 
@@ -168,6 +198,12 @@ export const DeterministicFinding = z.object({
   summary: z.string().max(1000),
   evidence: z.array(EvidenceItem),
   recommendedAction: z.string().max(1000),
+  /** Rule that produced this finding (rules/ directory). */
+  ruleId: z.string().optional(),
+  /** Deterministic, verified diffs that fix the finding. */
+  patches: z.array(RulePatch).optional(),
+  /** Copy-paste terminal commands that complete the fix. */
+  commands: z.array(z.string().max(500)).optional(),
 });
 export type DeterministicFinding = z.infer<typeof DeterministicFinding>;
 
@@ -185,7 +221,11 @@ export const StructuredDiagnostic = z.object({
   severity: Severity.optional(),
   file: z.string().optional(),
   evidence: z.array(EvidenceItem).optional(),
+  ruleId: z.string().optional(),
+  patches: z.array(RulePatch).optional(),
+  commands: z.array(z.string()).optional(),
 });
+/** Pass/warn/fail projection of a DeterministicFinding (see findingToDiagnostic). Not a second source of truth. */
 export type StructuredDiagnostic = z.infer<typeof StructuredDiagnostic>;
 
 // ── Diagnosis Report ──────────────────────────────────────────────────────────
@@ -194,6 +234,8 @@ export const DiagnosisStatus = z.enum(['diagnosed', 'partial', 'insufficient-evi
 export type DiagnosisStatus = z.infer<typeof DiagnosisStatus>;
 
 export const AiSynthesisState = z.enum([
+  /** Only appears in a streamed preliminary report: the model call has not finished yet. */
+  'pending',
   'used', 'not-configured', 'provider-error', 'timeout', 'invalid-structured-output', 'evidence-validation-failed',
 ]);
 export type AiSynthesisState = z.infer<typeof AiSynthesisState>;
@@ -244,6 +286,17 @@ export const GithubRateLimit = z.object({
 });
 export type GithubRateLimit = z.infer<typeof GithubRateLimit>;
 
+/** Which model handled AI synthesis, and whether the answer came from cache. */
+export const AiMeta = z.object({
+  tier: z.enum(['fast', 'reasoning']),
+  model: z.string(),
+  reason: z.string(),
+  cached: z.boolean(),
+  /** True when the reasoning model failed and the fast model answered instead. */
+  fellBack: z.boolean(),
+});
+export type AiMeta = z.infer<typeof AiMeta>;
+
 export const DiagnoseResponse = z.object({
   projectSnapshot: ProjectSnapshot.optional(),
   deterministicFindings: z.array(DeterministicFinding),
@@ -252,6 +305,9 @@ export const DiagnoseResponse = z.object({
   githubRateLimit: GithubRateLimit.optional(),
   aiUsed: z.boolean(),
   aiSynthesisState: AiSynthesisState,
+  aiMeta: AiMeta.optional(),
+  /** SHA-256 of the repository's config files. Equal hashes mean an identical configuration. */
+  contextHash: z.string().optional(),
   processingMs: z.number().int().nonnegative(),
 });
 export type DiagnoseResponse = z.infer<typeof DiagnoseResponse>;
@@ -300,3 +356,18 @@ export type ReportFilter =
   | 'patches';
 
 export type Platform = 'local' | 'vercel' | 'netlify' | 'github-actions' | 'other';
+
+// ── Streaming events (Server-Sent Events) ──────────────────────────────────────
+
+export type DiagnoseStage = 'input' | 'log' | 'repository' | 'tree' | 'files' | 'checks' | 'synthesis';
+
+export type DiagnoseEvent =
+  /** First event: exactly the stages this request will run, in order. */
+  | { type: 'plan'; stages: DiagnoseStage[]; elapsedMs: number }
+  | { type: 'stage'; stage: DiagnoseStage; status: 'start' | 'done'; elapsedMs: number; detail?: string }
+  | { type: 'findings'; source: 'log' | 'repo'; findings: DeterministicFinding[]; elapsedMs: number }
+  | { type: 'snapshot'; snapshot: ProjectSnapshot; elapsedMs: number }
+  /** Deterministic-only report, sent while AI synthesis is still running. */
+  | { type: 'preliminary'; response: DiagnoseResponse; elapsedMs: number }
+  | { type: 'complete'; response: DiagnoseResponse; elapsedMs: number }
+  | { type: 'error'; error: ApiError; githubRateLimit?: GithubRateLimit };

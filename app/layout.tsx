@@ -4,13 +4,13 @@ import './globals.css';
 
 const inter = Inter({
   subsets: ['latin'],
-  variable: '--font-sans',
+  variable: '--font-inter',
   display: 'swap',
 });
 
 const jetbrainsMono = JetBrains_Mono({
   subsets: ['latin'],
-  variable: '--font-mono',
+  variable: '--font-jetbrains',
   display: 'swap',
 });
 
@@ -44,7 +44,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: '#9d7bff',
+  themeColor: 'black',
   width: 'device-width',
   initialScale: 1,
   colorScheme: 'dark',
@@ -61,9 +61,7 @@ export default function RootLayout({
         <link rel="icon" href="/icon.svg" type="image/svg+xml" />
         <link rel="apple-touch-icon" href="/apple-icon.png" />
       </head>
-      <body style={{ background: '#0f0f11', color: '#e8eaf0' }}>
-        {children}
-      </body>
+      <body>{children}</body>
     </html>
   );
 }
