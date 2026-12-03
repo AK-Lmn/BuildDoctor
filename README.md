@@ -54,7 +54,7 @@ Progress is driven by events from the server. Nothing in the UI advances on a ti
 
 Every deterministic check is one file in `lib/rules/`: `lockfile-conflict.ts`, `package-manager-mismatch.ts`,
 `missing-build-script.ts`, `malformed-package-json.ts`, `duplicate-dependencies.ts`, `node-version-mismatch.ts`,
-and `log-signals.ts` for build-log patterns. A rule declares its metadata, ships input fixtures, and can return
+`ci-node-version.ts` (a workflow's Node version against `engines`), and `log-signals.ts` for build-log patterns. A rule declares its metadata, ships input fixtures, and can return
 a structured unified diff plus copy-paste commands. `__tests__/rules.test.ts` runs every fixture of every rule,
 and for fixable rules applies the generated diff and checks that the finding goes away.
 
@@ -79,6 +79,7 @@ instance and best effort.
 - Optional: `GEMINI_API_KEY` for AI synthesis
 - Optional: `GITHUB_TOKEN` for higher GitHub API rate limits
 - Optional: `GEMINI_FAST_MODEL`, `GEMINI_REASONING_MODEL`, `GEMINI_BASE_URL` to change models or route through a gateway
+- Optional: `BUILDDOCTOR_API_TOKENS` (comma-separated bearer tokens for integrations) and `BUILDDOCTOR_AI_DAILY_CAP` (default 500 model calls a day)
 
 ### Installation
 
@@ -114,6 +115,20 @@ npm run test:run   # Run the test suite
 
 ---
 
+## Rate limits and model spend
+
+`/api/diagnose` is public, so it protects itself:
+
+- Anonymous clients are limited per IP (15 requests per 10 minutes, 8 model calls per hour). A valid bearer token from
+  `BUILDDOCTOR_API_TOKENS` raises that to 120 requests and 60 model calls, keyed by the token. A wrong token is a 401.
+- A server-wide daily cap (`BUILDDOCTOR_AI_DAILY_CAP`) stops runaway model spend. When a budget is used up, the request
+  still succeeds with the deterministic report and says why synthesis was skipped.
+- A request can set `allowAi: false` to keep its log and files away from the model entirely.
+- Counters live in memory, so on serverless each warm instance counts separately. Treat them as a floor and add a
+  platform firewall rule for a hard limit.
+
+---
+
 ## CI integration
 
 **GitHub Action.** `action/` holds a dependency-free action that comments on the pull request when a workflow
@@ -123,6 +138,7 @@ run fails, with copy-paste fix commands. See [action/README.md](action/README.md
 Create a GitHub App with the Workflow run event, Actions (read) and Pull requests (write) permissions, point
 its webhook at this route, and set `GITHUB_WEBHOOK_SECRET`, `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY`.
 Without those variables the route answers 503. Deliveries are verified with HMAC-SHA256 before anything runs.
+For private repositories the failed log is not sent to the model unless `BUILDDOCTOR_AI_PRIVATE_LOGS=true`.
 
 ---
 
@@ -131,8 +147,10 @@ Without those variables the route answers 503. Deliveries are verified with HMAC
 Color, type, radius and motion live in the `@theme` block of `app/globals.css` as Tailwind v4 theme variables.
 Components use only the utilities that block generates, with no inline styles and no hardcoded colors.
 Interactive pieces are built on Radix UI primitives (select, toggle group, collapsible, label) for keyboard
-navigation and screen reader semantics. Every text color meets WCAG AAA contrast (7:1) on every surface it is
-used on, and `__tests__/design-tokens.test.ts` recomputes that from the CSS.
+navigation and screen reader semantics. Every text color meets AAA contrast (7:1) on every surface it is
+used on, and `__tests__/design-tokens.test.ts` recomputes that from the CSS. Targets are at least 44px, and
+`__tests__/axe.test.tsx` runs axe-core over the form, loading state and report. That is automated coverage, not
+a full WCAG audit: contrast and target size are measured separately, and nobody has tested with a screen reader yet.
 
 ---
 

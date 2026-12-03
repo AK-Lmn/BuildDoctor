@@ -24,25 +24,25 @@ export function Select({ id, value, onValueChange, options }: Props) {
     <RadixSelect.Root value={value} onValueChange={onValueChange}>
       <RadixSelect.Trigger
         id={id}
-        className="flex min-h-11 w-full items-center justify-between gap-2 rounded-control border border-line-strong bg-sunken px-3.5 py-2.5 text-left text-base text-fg transition-colors duration-150 hover:border-accent data-[state=open]:border-accent"
+        className="flex min-h-11 w-full items-center justify-between gap-2 rounded-control border border-line-strong bg-sunken px-4 py-3 text-left text-base text-fg transition-colors duration-150 hover:border-fg-muted data-[state=open]:border-fg-muted"
       >
         <RadixSelect.Value />
         <RadixSelect.Icon>
-          <ChevronDown aria-hidden className="size-4 text-accent-text" />
+          <ChevronDown aria-hidden className="size-4 text-fg-muted" />
         </RadixSelect.Icon>
       </RadixSelect.Trigger>
       <RadixSelect.Portal>
         <RadixSelect.Content
           position="popper"
           sideOffset={6}
-          className="z-50 w-(--radix-select-trigger-width) overflow-hidden rounded-control border border-line-strong bg-raised shadow-card"
+          className="z-50 w-(--radix-select-trigger-width) overflow-hidden rounded-control border border-line-strong bg-raised"
         >
           <RadixSelect.Viewport className="p-1">
             {options.map(option => (
               <RadixSelect.Item
                 key={option.value}
                 value={option.value}
-                className="flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded-control px-3 text-base text-fg outline-none data-[highlighted]:bg-accent data-[highlighted]:text-on-accent"
+                className="flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded-control px-3 text-base text-fg outline-none data-[highlighted]:bg-fg/10"
               >
                 <RadixSelect.ItemText>{option.label}</RadixSelect.ItemText>
                 <RadixSelect.ItemIndicator>

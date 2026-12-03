@@ -33,9 +33,11 @@ describe('keyboard and screen reader support', () => {
   it('labels every form control, and the platform picker is a listbox trigger rather than a native select', () => {
     const { container } = render(<HomePage />);
     expect(container.querySelector('select:not([aria-hidden="true"])')).toBeNull(); // Radix keeps a hidden, inert select only for native form submission
-    for (const name of [/repository url/i, /branch, tag, or commit/i, /^build log/i, /project context/i]) {
+    for (const name of [/repository url/i, /^build log/i]) {
       expect(screen.getByLabelText(name, { selector: 'input, textarea' })).toBeInTheDocument();
     }
+    // Branch and project context live under the Advanced disclosure, closed until asked for (see landing.test.tsx).
+    expect(screen.queryByLabelText(/branch, tag, or commit/i)).toBeNull();
     expect(screen.getByRole('combobox', { name: /deployment platform/i })).toBeInTheDocument();
   });
 

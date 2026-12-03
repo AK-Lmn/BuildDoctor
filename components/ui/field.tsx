@@ -3,8 +3,8 @@ import { Label } from 'radix-ui';
 import { cn } from '@/lib/cn';
 
 const CONTROL =
-  'w-full min-h-11 rounded-control border border-line-strong bg-sunken px-3.5 py-2.5 text-base text-fg ' +
-  'transition-colors duration-150 hover:border-accent focus-visible:border-accent ' +
+  'w-full min-h-11 rounded-control border border-line-strong bg-sunken px-4 py-3 text-base text-fg ' +
+  'transition-colors duration-150 hover:border-fg-muted focus-visible:border-accent ' +
   'aria-[invalid=true]:border-critical disabled:cursor-not-allowed disabled:opacity-60';
 
 export function TextInput({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
@@ -32,7 +32,7 @@ export function Field({ id, label, note, hint, error, aside, children }: FieldPr
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-        <Label.Root htmlFor={id} className="text-sm font-semibold text-fg">
+        <Label.Root htmlFor={id} className="text-sm font-medium text-fg">
           {label}
           {note && <span className="ml-2 font-normal text-fg-muted">{note}</span>}
         </Label.Root>

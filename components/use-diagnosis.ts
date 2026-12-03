@@ -9,6 +9,7 @@ import type {
   DiagnoseInput,
   DiagnoseResponse,
   DiagnoseStage,
+  GithubRateLimit,
 } from '@/lib/types';
 
 export interface StepState {
@@ -24,9 +25,13 @@ export interface DiagnosisState {
   phase: AppPhase;
   steps: StepState[];
   liveFindings: DeterministicFinding[];
+  /** From GitHub's response headers; undefined until the server reports it (and for log-only runs). */
+  githubRateLimit?: GithubRateLimit;
   result: DiagnoseResponse | null;
   /** True while `result` is the deterministic report and the AI is still working. */
   aiPending: boolean;
+  /** Set when the stream fails after a report was already shown. The report is kept. */
+  notice?: string;
   error: string | null;
   lastInput: DiagnoseInput | null;
 }
@@ -53,6 +58,10 @@ export function reducer(state: DiagnosisState, action: Action): DiagnosisState {
     case 'start':
       return { ...initial, phase: 'validating', lastInput: action.input };
     case 'failed':
+      // Once a report is on screen, a late failure must not take it away.
+      if (state.result) {
+        return { ...state, phase: 'report', aiPending: false, notice: `AI synthesis did not finish: ${action.message}. Showing the deterministic report.` };
+      }
       return { ...state, phase: 'error', error: action.message, aiPending: false };
     case 'cancelled':
       return { ...state, phase: 'editing', aiPending: false };
@@ -81,6 +90,8 @@ export function reducer(state: DiagnosisState, action: Action): DiagnosisState {
               };
             }),
           };
+        case 'github':
+          return { ...state, githubRateLimit: event.rateLimit };
         case 'findings':
           return { ...state, liveFindings: mergeFindings(state.liveFindings, event.findings) };
         case 'preliminary':

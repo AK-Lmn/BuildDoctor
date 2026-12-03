@@ -7,33 +7,33 @@
  * __tests__/design-tokens.test.ts recomputes those ratios from this file.
  */
 @theme {
-  /* Surfaces: a pitch-black canvas with midnight-violet layers */
-  --color-canvas: #000000;
-  --color-surface: #0f1017;
-  --color-raised: #181a26;
-  --color-sunken: #07080c;
+  /* Surfaces: one neutral graphite ramp. Color lives in the content, not the chrome. */
+  --color-canvas: #141415;
+  --color-surface: #19191b;
+  --color-raised: #232325;
+  --color-sunken: #0f0f10;
 
-  /* Lines. line is decorative; line-strong draws control boundaries (>= 3:1 on surfaces). */
-  --color-line: #2c2850;
-  --color-line-strong: #7d6fc0;
+  /* Lines. line is a quiet hairline; line-strong draws control boundaries (>= 3:1 on every surface). */
+  --color-line: rgb(255 255 255 / 0.09);
+  --color-line-strong: #85858d;
 
-  /* Text */
-  --color-fg: #ffffff;
-  --color-fg-muted: #b8bbd0;
+  /* Text: two roles. Both meet AAA, so there is no "muted" tier below it. */
+  --color-fg: #ededed;
+  --color-fg-muted: #b0b0b6;
 
-  /* Brand lilac. accent fills buttons (dark text on it); accent-text is for lilac text on dark. */
+  /* Brand lilac, used rarely: primary action, selection, focus, the logo mark. */
   --color-accent: #b59aff;
   --color-accent-hover: #c4aeff;
   --color-accent-active: #a98ef9;
-  --color-accent-text: #b9a2ff;
+  --color-accent-text: #bfa9ff;
   --color-on-accent: #0d091a;
 
-  /* Severity and status. Used as text on dark surfaces and, at low alpha, as tinted fills. */
-  --color-critical: #ff8a9b;
-  --color-high: #ffa45c;
-  --color-medium: #ffd24d;
-  --color-low: #5eecaa;
-  --color-info: #7fd7f0;
+  /* Status words. Toned to sit inside the ramp; always shown with a word, never color alone. */
+  --color-critical: #ff909b;
+  --color-high: #ffa860;
+  --color-medium: #e8c04d;
+  --color-low: #62d99c;
+  --color-info: #7cc8e8;
   --color-on-critical: #1a0408;
 
   /* Shape */
@@ -44,14 +44,10 @@
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: var(--font-jetbrains), ui-monospace, "Cascadia Code", Consolas, monospace;
 
-  /* Elevation */
-  --shadow-card: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 16px 32px -12px rgb(0 0 0 / 0.7);
-
   /* Motion */
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --animate-fade-in: fade-in 0.25s var(--ease-out-expo);
   --animate-spin-fast: spin 1s linear infinite;
-  --animate-scan: scan 2.4s ease-in-out infinite;
   --animate-telemetry: telemetry 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 
   @keyframes fade-in {
@@ -60,11 +56,6 @@
   }
   @keyframes telemetry {
     to { stroke-dashoffset: -144; }
-  }
-  @keyframes scan {
-    0% { transform: translateY(-100%); opacity: 0; }
-    50% { opacity: 0.6; }
-    100% { transform: translateY(100%); opacity: 0; }
   }
 }
 

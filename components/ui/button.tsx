@@ -8,7 +8,7 @@ type Variant = 'primary' | 'secondary' | 'ghost' | 'danger';
 const VARIANTS: Record<Variant, string> = {
   primary: 'bg-accent text-on-accent hover:bg-accent-hover active:bg-accent-active',
   secondary:
-    'border border-line-strong bg-transparent text-fg hover:bg-raised hover:border-accent aria-pressed:border-accent aria-pressed:bg-accent/20',
+    'border border-line-strong bg-transparent text-fg hover:bg-raised aria-pressed:border-fg-muted aria-pressed:bg-raised',
   ghost: 'bg-transparent text-fg-muted hover:bg-raised hover:text-fg',
   danger: 'bg-critical text-on-critical hover:brightness-110 active:brightness-95',
 };
@@ -45,7 +45,7 @@ export function Button({
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       className={cn(
-        'inline-flex min-h-11 min-w-11 items-center justify-center gap-2 px-4 text-sm font-semibold whitespace-nowrap',
+        'inline-flex min-h-11 min-w-11 items-center justify-center gap-2 px-4 text-sm font-medium whitespace-nowrap',
         'transition-colors duration-150 motion-safe:active:translate-y-px',
         'disabled:cursor-not-allowed disabled:opacity-60',
         pill ? 'rounded-full' : 'rounded-control',

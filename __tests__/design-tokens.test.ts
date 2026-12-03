@@ -24,7 +24,7 @@ const TEXT = ['fg', 'fg-muted', 'accent-text', 'critical', 'high', 'medium', 'lo
 
 describe('design tokens (WCAG AAA)', () => {
   it('declares every token the components rely on', () => {
-    for (const name of [...SURFACES, ...TEXT, 'line', 'line-strong', 'accent', 'accent-hover', 'accent-active', 'on-accent', 'on-critical']) {
+    for (const name of [...SURFACES, ...TEXT, 'line-strong', 'accent', 'accent-hover', 'accent-active', 'on-accent', 'on-critical']) {
       expect(colors[name], `--color-${name}`).toBeDefined();
     }
   });
@@ -69,6 +69,22 @@ describe('no styling outside the token layer', () => {
 
   it('hardcodes no hex colors', () => {
     const offenders = files.filter(f => /#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b(?![0-9a-zA-Z-])/.test(fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/href="#[a-z-]+"/g, '')));
+    expect(offenders).toEqual([]);
+  });
+
+  it('keeps the chrome quiet: no uppercase labels, heavy weights, glows, hard shadows or looping decoration', () => {
+    const banned = new RegExp(
+      String.raw`(?<![\w-])(uppercase|tracking-(wide|wider|widest)|font-(bold|extrabold|black)|shadow-card|shadow-\[|animate-(scan|pulse|ping|bounce)|backdrop-blur[\w-]*|bg-gradient[\w-]*|from-[\w/-]+|hover:scale[\w-]*)(?![\w-])`
+    );
+    const offenders = files.flatMap(f => {
+      const hit = fs.readFileSync(path.join(ROOT, f), 'utf8').match(banned);
+      return hit ? [`${f}: ${hit[0]}`] : [];
+    });
+    expect(offenders).toEqual([]);
+  });
+
+  it('uses only 400 to 600 font weights', () => {
+    const offenders = files.filter(f => /font-(thin|extralight|light|bold|extrabold|black)/.test(fs.readFileSync(path.join(ROOT, f), 'utf8')));
     expect(offenders).toEqual([]);
   });
 

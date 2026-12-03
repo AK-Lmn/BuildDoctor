@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useRef, useCallback } from 'react';
-import { AlertTriangle, Info, Play, RotateCcw, Upload } from 'lucide-react';
+import { AlertTriangle, ChevronDown, Info, Play, RotateCcw, Upload } from 'lucide-react';
+import { Collapsible } from 'radix-ui';
 import type { DiagnoseInput, Platform } from '@/lib/types';
 import { LIMITS, PLATFORMS, ALLOWED_UPLOAD_EXTENSIONS } from '@/lib/config';
 import { Button } from '@/components/ui/button';
@@ -72,6 +73,7 @@ export default function DiagnoseForm({ onSubmit, onRetry, initialError, isSubmit
   const [projectContext, setProjectContext] = useState('');
   const [uploadError, setUploadError] = useState('');
   const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const validate = useCallback(() => {
@@ -142,8 +144,8 @@ export default function DiagnoseForm({ onSubmit, onRetry, initialError, isSubmit
   return (
     <div className="animate-fade-in">
       <div className="mb-8 pt-2">
-        <h1 className="mb-3 max-w-[22ch] text-[clamp(2rem,6vw,3.5rem)] leading-[1.05] font-extrabold tracking-tight text-balance text-fg">
-          Turn build failures into a <span className="text-accent-text">fix plan</span>.
+        <h1 className="mb-3 max-w-[22ch] text-[clamp(2rem,6vw,3.5rem)] leading-[1.05] font-medium tracking-[-0.03em] text-balance text-fg">
+          Turn build failures into a fix plan
         </h1>
         <p className="m-0 max-w-[60ch] text-base text-fg-muted">
           Add a public GitHub repo or paste a build log to find where it failed and get a fix.
@@ -153,12 +155,12 @@ export default function DiagnoseForm({ onSubmit, onRetry, initialError, isSubmit
       {initialError && (
         <div
           role="alert"
-          className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-card border border-critical/50 bg-critical/10 px-4 py-3.5"
+          className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-card border border-line-strong bg-surface px-4 py-4"
         >
-          <div className="flex min-w-56 flex-1 items-start gap-2.5 text-sm">
+          <div className="flex min-w-56 flex-1 items-start gap-3 text-sm">
             <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0 text-critical" />
             <p className="m-0 text-fg">
-              <span className="font-semibold text-critical">Couldn&apos;t complete diagnosis.</span>{' '}
+              <span className="font-medium text-critical">Couldn&apos;t complete diagnosis.</span>{' '}
               <span className="text-fg-muted">{friendlyError(initialError)}</span>
             </p>
           </div>
@@ -172,7 +174,7 @@ export default function DiagnoseForm({ onSubmit, onRetry, initialError, isSubmit
       )}
 
       <form onSubmit={handleSubmit} noValidate aria-label="Build failure diagnosis form">
-        <div className="flex flex-col gap-6 rounded-card border border-line bg-surface p-5 shadow-card sm:p-7">
+        <div className="flex flex-col gap-6 rounded-card border border-line bg-surface p-5 sm:p-8">
           <Field
             id="repo-url"
             label="Repository URL"
@@ -192,23 +194,6 @@ export default function DiagnoseForm({ onSubmit, onRetry, initialError, isSubmit
               aria-describedby={['repo-url-hint', validationErrors.repositoryUrl && 'repo-url-error'].filter(Boolean).join(' ')}
               aria-invalid={!!validationErrors.repositoryUrl}
             />
-          </Field>
-
-          <Field id="git-ref" label="Branch, Tag, or Commit" note="optional" error={validationErrors.gitRef}>
-            <TextInput
-              id="git-ref"
-              type="text"
-              value={gitRef}
-              onChange={e => setGitRef(e.target.value)}
-              placeholder="main, v1.2.0, abc1234..."
-              maxLength={LIMITS.GIT_REF_MAX_CHARS}
-              spellCheck={false}
-              aria-invalid={!!validationErrors.gitRef}
-            />
-          </Field>
-
-          <Field id="platform" label="Deployment Platform">
-            <Select id="platform" value={platform} onValueChange={value => setPlatform(value as Platform)} options={PLATFORMS} />
           </Field>
 
           <Field
@@ -260,21 +245,47 @@ export default function DiagnoseForm({ onSubmit, onRetry, initialError, isSubmit
             )}
           </Field>
 
-          <Field id="project-context" label="Project Context" note="optional additional context">
-            <TextArea
-              id="project-context"
-              value={projectContext}
-              onChange={e => setProjectContext(e.target.value)}
-              placeholder="Any additional context: recent changes, previous working state, steps tried..."
-              rows={3}
-              maxLength={LIMITS.PROJECT_CONTEXT_MAX_CHARS}
-              className="min-h-20"
-            />
+          <Field id="platform" label="Deployment Platform">
+            <Select id="platform" value={platform} onValueChange={value => setPlatform(value as Platform)} options={PLATFORMS} />
           </Field>
+
+          <Collapsible.Root open={advancedOpen} onOpenChange={setAdvancedOpen}>
+            <Collapsible.Trigger className="group inline-flex min-h-11 items-center gap-2 rounded-control text-sm font-medium text-fg">
+              <ChevronDown aria-hidden className="size-4 text-fg-muted transition-transform duration-150 group-data-[state=closed]:-rotate-90" />
+              <span>Advanced options</span>
+              <span className="font-normal text-fg-muted">branch, tag, commit, project context</span>
+            </Collapsible.Trigger>
+            <Collapsible.Content className="flex flex-col gap-6 pt-4">
+              <Field id="git-ref" label="Branch, Tag, or Commit" note="optional" error={validationErrors.gitRef}>
+                <TextInput
+                  id="git-ref"
+                  type="text"
+                  value={gitRef}
+                  onChange={e => setGitRef(e.target.value)}
+                  placeholder="main, v1.2.0, abc1234..."
+                  maxLength={LIMITS.GIT_REF_MAX_CHARS}
+                  spellCheck={false}
+                  aria-invalid={!!validationErrors.gitRef}
+                />
+              </Field>
+
+              <Field id="project-context" label="Project Context" note="optional additional context">
+                <TextArea
+                  id="project-context"
+                  value={projectContext}
+                  onChange={e => setProjectContext(e.target.value)}
+                  placeholder="Any additional context: recent changes, previous working state, steps tried..."
+                  rows={3}
+                  maxLength={LIMITS.PROJECT_CONTEXT_MAX_CHARS}
+                  className="min-h-20"
+                />
+              </Field>
+            </Collapsible.Content>
+          </Collapsible.Root>
 
           <div className="flex flex-wrap items-center justify-between gap-4 border-t border-line pt-5">
             <p className="m-0 flex items-center gap-2 text-sm text-fg-muted">
-              <Info aria-hidden className="size-4 shrink-0 text-accent-text" />
+              <Info aria-hidden className="size-4 shrink-0" />
               <span>Static analysis only. No code is executed.</span>
             </p>
             <Button type="submit" variant="primary" loading={isSubmitting} className="ml-auto px-7 text-base">
@@ -285,7 +296,7 @@ export default function DiagnoseForm({ onSubmit, onRetry, initialError, isSubmit
         </div>
 
         <div className="mt-6 flex flex-col gap-3">
-          <h2 className="m-0 text-sm font-semibold text-fg-muted">Try an example</h2>
+          <h2 className="m-0 text-sm font-medium text-fg-muted">Try an example</h2>
           <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
             {EXAMPLES.map(ex => (
               <li key={ex.label}>

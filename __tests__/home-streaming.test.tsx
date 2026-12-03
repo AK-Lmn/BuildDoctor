@@ -77,8 +77,41 @@ describe('Home page shows real, event-driven progress', () => {
     });
     await stream.close();
     await waitFor(() => expect(screen.queryByText(/Synthesizing the fix plan with AI/i)).not.toBeInTheDocument());
-    expect(screen.getByText(/gemini-3\.5-flash, fast/)).toBeInTheDocument();
+    expect(screen.getByText(/gemini-3\.5-flash \(fast\)/)).toBeInTheDocument();
 
+  });
+
+  it('shows GitHub rate-limit status only for repository runs, and only once the server has reported it', async () => {
+    const stream = controllableStream();
+    vi.stubGlobal('fetch', vi.fn(async () => stream.response));
+    const user = userEvent.setup();
+    render(<HomePage />);
+    await user.type(screen.getByLabelText(/repository url/i), 'https://github.com/o/r');
+    await user.click(screen.getByRole('button', { name: /diagnose/i }));
+    await stream.push({ type: 'plan', stages: ['input', 'repository', 'tree', 'files', 'checks', 'synthesis'], elapsedMs: 0 });
+
+    expect(await screen.findByText('Fetching repository metadata')).toBeInTheDocument();
+    expect(screen.queryByText(/GitHub:/)).not.toBeInTheDocument(); // not known yet, so not claimed
+
+    await stream.push({ type: 'github', rateLimit: { remaining: 4987, limit: 5000, authenticated: true }, elapsedMs: 300 });
+    expect(await screen.findByText('GitHub: authenticated, 4,987 of 5,000 left')).toBeInTheDocument();
+
+    await stream.push({ type: 'github', rateLimit: { remaining: 12, limit: 60, authenticated: false }, elapsedMs: 320 });
+    expect(await screen.findByText('GitHub: public limit, 12 of 60 left')).toBeInTheDocument();
+    await stream.close();
+  });
+
+  it('never mentions GitHub on a log-only run', async () => {
+    const stream = controllableStream();
+    vi.stubGlobal('fetch', vi.fn(async () => stream.response));
+    const user = userEvent.setup();
+    render(<HomePage />);
+    await user.type(screen.getByLabelText(/build log/i, { selector: 'textarea' }), 'error TS2339: x');
+    await user.click(screen.getByRole('button', { name: /diagnose/i }));
+    await stream.push({ type: 'plan', stages: ['input', 'log', 'checks', 'synthesis'], elapsedMs: 0 });
+    await screen.findByText('Parsing build log');
+    expect(screen.queryByText(/GitHub:/)).not.toBeInTheDocument();
+    await stream.close();
   });
 
   it('shows the server error message when the stream reports a failure', async () => {
@@ -92,6 +125,26 @@ describe('Home page shows real, event-driven progress', () => {
     await stream.push({ type: 'error', error: { code: 'REPOSITORY_NOT_FOUND', message: 'Repository not found or is not public' } });
     await stream.close();
     expect(await screen.findByRole('alert')).toHaveTextContent('Repository not found or is not public');
+  });
+
+  it('keeps the deterministic report on screen when the stream fails after it was shown', async () => {
+    const stream = controllableStream();
+    vi.stubGlobal('fetch', vi.fn(async () => stream.response));
+    const user = userEvent.setup();
+    render(<HomePage />);
+    await user.type(screen.getByLabelText(/build log/i, { selector: 'textarea' }), "Module not found: Can't resolve 'x'");
+    await user.click(screen.getByRole('button', { name: /diagnose/i }));
+    await stream.push({ type: 'plan', stages: ['input', 'log', 'checks', 'synthesis'], elapsedMs: 0 });
+    await stream.push({ type: 'preliminary', response: response(), elapsedMs: 20 });
+    expect(await screen.findByText('Partial diagnosis')).toBeInTheDocument();
+
+    await stream.push({ type: 'error', error: { code: 'INTERNAL_ERROR', message: 'Request timed out' } });
+    await stream.close();
+
+    expect(await screen.findByText(/AI synthesis did not finish: Request timed out/)).toBeInTheDocument();
+    expect(screen.getByText('Partial diagnosis')).toBeInTheDocument(); // the report survived
+    expect(screen.queryByText(/Couldn't complete diagnosis/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Synthesizing the fix plan with AI/)).not.toBeInTheDocument();
   });
 
   it('cancel aborts the request and returns to the form', async () => {

@@ -24,7 +24,7 @@ export function FilterGroup<T extends string>({ label, value, onValueChange, opt
         <ToggleGroup.Item
           key={option.value}
           value={option.value}
-          className="inline-flex min-h-11 items-center justify-center rounded-control border border-line-strong px-3.5 text-sm font-medium whitespace-nowrap text-fg-muted transition-colors duration-150 hover:border-accent hover:bg-raised hover:text-fg data-[state=on]:border-accent data-[state=on]:bg-accent/20 data-[state=on]:text-fg"
+          className="inline-flex min-h-11 items-center justify-center rounded-control border border-line-strong px-4 text-sm font-medium whitespace-nowrap text-fg-muted transition-colors duration-150 hover:bg-raised hover:text-fg data-[state=on]:border-fg data-[state=on]:bg-fg data-[state=on]:text-canvas"
         >
           {option.label}
         </ToggleGroup.Item>
