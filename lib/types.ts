@@ -206,6 +206,8 @@ export const DeterministicFinding = z.object({
   patches: z.array(RulePatch).optional(),
   /** Copy-paste terminal commands that complete the fix. */
   commands: z.array(z.string().max(500)).optional(),
+  /** Commands that only check the result (rebuild, typecheck, lint). They are not part of the fix. */
+  checkCommands: z.array(z.string().max(500)).optional(),
 });
 export type DeterministicFinding = z.infer<typeof DeterministicFinding>;
 

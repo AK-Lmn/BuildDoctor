@@ -58,7 +58,8 @@ export default defineRule({
       }],
       recommendedAction: 'Add a "build" script to package.json, e.g. "build": "next build" or "build": "vite build".',
       patches: patch ? [patch] : undefined,
-      commands: patch ? [runCommand(snapshot.packageManager, 'build')] : undefined,
+      // Rebuilding confirms the patch worked. It is not the fix itself.
+      checkCommands: patch ? [runCommand(snapshot.packageManager, 'build')] : undefined,
     }];
   },
 });

@@ -45,7 +45,7 @@ describe('a sample result shows what the product returns', () => {
     expect(within(region).getByText(/No "build" script/)).toBeInTheDocument();
     const diff = within(region).getByLabelText(/unified diff for package\.json/i);
     expect(diff).toHaveTextContent('"build": "next build"');
-    expect(within(region).getByLabelText('Fix commands')).toHaveTextContent('npm run build');
+    expect(within(region).getByLabelText('Check commands')).toHaveTextContent('npm run build'); // a check on the patch, not the fix itself
     expect(within(region).getByText(/Verified by rule/)).toBeInTheDocument();
     expect(within(region).getByText(/example/i)).toBeInTheDocument(); // labeled as an example, never passed off as the user's result
   });

@@ -43,9 +43,45 @@ describe('PR comment', () => {
     expect(block).not.toMatch(/^\s*[$>]/m); // plain commands, nothing that breaks copy-paste
   });
 
-  it('shows rule patches as diffs inside a collapsed section', () => {
+  it('shows the patch first and open, then the commands that follow it', () => {
     const body = buildComment(responseFor(repoFiles), run);
-    expect(body).toMatch(/<details>[\s\S]*Patches[\s\S]*```diff[\s\S]*--- a\/package-lock\.json[\s\S]*<\/details>/);
+    const fix = /### Fix it\n[\s\S]*?(?=\n### )/.exec(body)![0];
+    expect(fix.indexOf('<details open>')).toBeGreaterThan(-1);
+    expect(fix.indexOf('```diff')).toBeLessThan(fix.indexOf('```bash'));
+    expect(fix).toMatch(/Apply the patch/i);
+    expect(fix).toMatch(/Then run from the repository root/i);
+  });
+
+  it('puts a check command after the fix and labels it as a check', () => {
+    const pkg = JSON.stringify({ name: 'app', scripts: { dev: 'next dev' }, dependencies: { next: '^15' } }, null, 2) + '\n';
+    const body = buildComment(responseFor([file('package.json', pkg)]), run);
+    const fix = /### Fix it\n[\s\S]*?(?=\n### )/.exec(body)![0];
+    expect(fix).toMatch(/Then check it/i);
+    expect(fix.indexOf('```diff')).toBeLessThan(fix.indexOf('npm run build'));
+    expect(fix).not.toMatch(/Run from the repository root:\n\n```bash\nnpm run build/);
+  });
+
+  it('calls a check-only block "Check it", never "Fix it"', () => {
+    const response = responseFor([]);
+    const finding = { id: 'f', ruleId: 'log-typescript-error', category: 'TYPESCRIPT_ERROR' as const, severity: 'high' as const, confidence: 'medium' as const, title: 'TypeScript compilation error', summary: 's', evidence: [], recommendedAction: 'Fix the errors.', checkCommands: ['npx tsc --noEmit'] };
+    const body = buildComment({ ...response, deterministicFindings: [finding], report: { ...response.report, status: 'partial' } }, run);
+    expect(body).toContain('### Check it');
+    expect(body).not.toContain('### Fix it');
+    expect(body).toContain('npx tsc --noEmit');
+  });
+
+  it('leaves out the generic advice paragraph when a verified patch already says exactly what to do', () => {
+    const withPatch = buildComment(responseFor(repoFiles), run);
+    expect(withPatch).toContain('package.json does not define a "build" script.'); // the summary stays
+    expect(withPatch).not.toContain('e.g. "build": "next build"'); // the hedged advice goes: the patch is exact
+    const noPatch = responseFor([]);
+    noPatch.report = { ...noPatch.report, status: 'partial', primaryDiagnosis: { ...noPatch.report.primaryDiagnosis, summary: 'Short summary.', whyItFails: 'Because of the thing.' } };
+    expect(buildComment(noPatch, run)).toContain('Because of the thing.');
+  });
+
+  it('shows rule patches as diffs inside an open section', () => {
+    const body = buildComment(responseFor(repoFiles), run);
+    expect(body).toMatch(/<details open>[\s\S]*Patches[\s\S]*```diff[\s\S]*--- a\/package-lock\.json[\s\S]*<\/details>/);
   });
 
   it('labels AI output as unverified and keeps AI commands out of the verified block', () => {

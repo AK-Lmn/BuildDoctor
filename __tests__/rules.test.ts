@@ -117,6 +117,20 @@ describe('patch generation on real fixtures', () => {
     expect(finding.patches?.[0].diff).toContain('+    "build": "next build"');
   });
 
+  it('missing build script: running the build is a check on the patch, not part of the fix', () => {
+    const pkg = JSON.stringify({ name: 'x', scripts: { dev: 'next dev' }, dependencies: { next: '^15' } }, null, 2) + '\n';
+    const finding = runRules(contextFor(toFiles({ 'package.json': pkg })), { rules: ALL_RULES.filter(r => r.meta.id === 'missing-build-script') }).findings[0];
+    expect(finding.checkCommands).toEqual(['npm run build']);
+    expect(finding.commands).toBeUndefined();
+  });
+
+  it('duplicate dependencies: reinstalling completes the fix, so it stays a fix command', () => {
+    const pkg = JSON.stringify({ name: 'x', scripts: { build: 'b' }, dependencies: { react: '^19' }, devDependencies: { react: '^19' } }, null, 2) + '\n';
+    const finding = runRules(contextFor(toFiles({ 'package.json': pkg })), { rules: ALL_RULES.filter(r => r.meta.id === 'duplicate-dependencies') }).findings[0];
+    expect(finding.commands).toEqual(['npm install']);
+    expect(finding.checkCommands).toBeUndefined();
+  });
+
   it('duplicate dependencies are removed from devDependencies only', () => {
     const pkg = JSON.stringify({ name: 'x', scripts: { build: 'b' }, dependencies: { react: '^19' }, devDependencies: { react: '^19', vitest: '^3' } }, null, 2) + '\n';
     const files = toFiles({ 'package.json': pkg });

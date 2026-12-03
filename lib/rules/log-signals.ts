@@ -22,7 +22,10 @@ interface LogRuleSpec {
   sample: string;
   /** Builds a summary from the matched lines. Return undefined to fall back to the first matched line. */
   summarize?: (excerpts: string[]) => string | undefined;
+  /** Commands that complete a fix or apply a workaround. */
   commands?: (packageManager: string | undefined) => string[];
+  /** Commands that only reproduce or check the problem locally. */
+  checks?: (packageManager: string | undefined) => string[];
   /** Skip when another category already explains the failure (a script failing is only a symptom). */
   symptomOnly?: boolean;
 }
@@ -68,7 +71,7 @@ const SPECS: LogRuleSpec[] = [
     id: 'log-typescript-error', category: 'TYPESCRIPT_ERROR', severity: 'high', title: 'TypeScript compilation error',
     sample: "src/app/page.tsx(12,25): error TS2339: Property 'title' does not exist",
     action: 'Fix TypeScript errors reported in the log. Run `npx tsc --noEmit` locally.',
-    commands: () => ['npx tsc --noEmit'],
+    checks: () => ['npx tsc --noEmit'],
     summarize: lines => {
       const errors = lines.map(l => /([^\s(]+)\((\d+),\d+\): error (TS\d{4}): (.*)/.exec(l)).filter(Boolean) as RegExpExecArray[];
       if (errors.length) {
@@ -83,7 +86,7 @@ const SPECS: LogRuleSpec[] = [
     id: 'log-eslint-error', category: 'ESLINT_ERROR', severity: 'medium', title: 'ESLint errors blocking the build',
     sample: '✖ 3 problems (2 errors, 1 warning)',
     action: 'Fix ESLint errors. Run `npm run lint` locally to see all issues.',
-    commands: pm => [runCommand(pm, 'lint')],
+    checks: pm => [runCommand(pm, 'lint')],
     summarize: lines => {
       const m = first(lines, /✖ (\d+) problems? \((\d+) errors?, (\d+) warnings?\)/);
       return m ? `ESLint reported ${plural(Number(m[2]), 'error')} and ${plural(Number(m[3]), 'warning')}. Errors fail the build.` : undefined;
@@ -202,7 +205,7 @@ const SPECS: LogRuleSpec[] = [
     action: 'Fix the syntax or the import that stops vite.config from loading.',
   },
   {
-    id: 'log-deprecated', category: 'DEPRECATED_PACKAGE', severity: 'low', title: 'Deprecated packages',
+    id: 'log-deprecated', category: 'DEPRECATED_PACKAGE', severity: 'low', title: 'Deprecated packages', symptomOnly: true,
     sample: 'npm warn deprecated inflight@1.0.6: This module is not supported, and leaks memory.',
     action: 'These are warnings, not the cause of a failure. Upgrade the dependency that pulls them in when convenient.',
     summarize: lines => {
@@ -240,6 +243,7 @@ function findingFor(
     })),
     recommendedAction: spec?.action ?? 'Review the build log for more details and address the root cause.',
     commands: spec?.commands?.(packageManager),
+    checkCommands: spec?.checks?.(packageManager),
   };
 }
 

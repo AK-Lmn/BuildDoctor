@@ -75,4 +75,32 @@ describe('the fix comes first', () => {
     view(make({ usedAI: true, repairPlan: [{ order: 1, title: 'Clear the cache', description: 'd', risk: 'low', commands: ['npm cache clean --force'], expectedOutcome: 'ok' }] }));
     expect(screen.getByLabelText('Commands for step 1')).toHaveTextContent('npm cache clean --force');
   });
+
+  it('shows the diff before the commands that follow it', () => {
+    view(make());
+    const fix = screen.getByRole('region', { name: 'Fix first' });
+    const diffEl = within(fix).getByLabelText('Unified diff for package.json');
+    const commandsEl = within(fix).getByLabelText('Fix commands');
+    expect(diffEl.compareDocumentPosition(commandsEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(fix).getByText(/then run from the repository root/i)).toBeInTheDocument();
+  });
+
+  it('keeps a check command apart from fix commands and puts it last', () => {
+    const checkFinding = { ...finding, commands: undefined, checkCommands: ['npm run build'] };
+    view(make({}, [checkFinding]));
+    const fix = screen.getByRole('region', { name: 'Fix first' });
+    expect(within(fix).queryByLabelText('Fix commands')).toBeNull();
+    const check = within(fix).getByLabelText('Check commands');
+    expect(check).toHaveTextContent('npm run build');
+    expect(within(fix).getByLabelText('Unified diff for package.json').compareDocumentPosition(check) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(fix).getByText(/then check it/i)).toBeInTheDocument();
+    expect(screen.getAllByText('npm run build')).toHaveLength(1); // not repeated in the plan
+  });
+
+  it('titles a block with only check commands "Check first", never "Fix first"', () => {
+    view(make({ suggestedPatches: [] }, [{ ...finding, commands: undefined, checkCommands: ['npx tsc --noEmit'] }]));
+    expect(screen.queryByRole('region', { name: 'Fix first' })).toBeNull();
+    const check = screen.getByRole('region', { name: 'Check first' });
+    expect(within(check).getByLabelText('Check commands')).toHaveTextContent('npx tsc --noEmit');
+  });
 });

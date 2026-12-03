@@ -25,12 +25,12 @@ function runSample() {
   const files = [{ path: 'package.json', content: SAMPLE_PACKAGE, size: SAMPLE_PACKAGE.length }];
   const snapshot = detectProject(files, 'acme/web');
   const finding = missingBuildScript.check({ files, log: null, snapshot })[0];
-  return { finding, patch: finding.patches?.[0], commands: finding.commands ?? [] };
+  return { finding, patch: finding.patches?.[0], checks: finding.checkCommands ?? [] };
 }
 
 /** What a result looks like, shown beside the empty form so a first-time visitor knows what they will get. */
 export default function SampleResult({ className }: { className?: string }) {
-  const { finding, patch, commands } = useMemo(() => runSample(), []);
+  const { finding, patch, checks } = useMemo(() => runSample(), []);
 
   return (
     <aside aria-labelledby="sample-title" className={cn('rounded-card border border-line bg-surface p-5 sm:p-6', className)}>
@@ -47,10 +47,10 @@ export default function SampleResult({ className }: { className?: string }) {
       <p className="mb-5 text-sm text-fg-muted">{finding.summary}</p>
 
       {patch?.diff && <DiffBlock label={`Unified diff for ${patch.file}`} file={patch.file} diff={patch.diff} />}
-      {commands.length > 0 && (
+      {checks.length > 0 && (
         <div className="mt-4">
-          <p className="mb-2 text-sm text-fg-muted">Then run:</p>
-          <CodeBlock label="Fix commands">{commands.join('\n')}</CodeBlock>
+          <p className="mb-2 text-sm text-fg-muted">Then check it:</p>
+          <CodeBlock label="Check commands">{checks.join('\n')}</CodeBlock>
         </div>
       )}
     </aside>

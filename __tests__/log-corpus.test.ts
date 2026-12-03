@@ -177,6 +177,25 @@ describe('log rules against a corpus of CI output', () => {
     }
   });
 
+  it('drops deprecation warnings from the issues once a real failure is found', () => {
+    const log = ['npm warn deprecated inflight@1.0.6: This module is not supported', "Module not found: Can't resolve '@/x'"].join('\n');
+    expect(run(log).map(f => f.category)).toEqual(['MODULE_NOT_FOUND']);
+  });
+
+  it('offers `tsc` and `lint` as ways to check, not as the fix', () => {
+    const ts = run("src/a.ts(1,1): error TS2339: nope").find(f => f.category === 'TYPESCRIPT_ERROR')!;
+    expect(ts.checkCommands).toEqual(['npx tsc --noEmit']);
+    expect(ts.commands).toBeUndefined();
+    const lint = run('✖ 3 problems (2 errors, 1 warning)').find(f => f.category === 'ESLINT_ERROR')!;
+    expect(lint.checkCommands).toEqual(['npm run lint']);
+    expect(lint.commands).toBeUndefined();
+  });
+
+  it('keeps the memory flag as a command, because running the build with it is the workaround', () => {
+    const oom = run('FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory').find(f => f.category === 'OUT_OF_MEMORY')!;
+    expect(oom.commands?.[0]).toContain('--max-old-space-size');
+  });
+
   it('never writes the generic "Detected N occurrence(s)" summary', () => {
     for (const c of CASES) for (const f of run(c.log)) expect(f.summary).not.toMatch(/Detected \d+ occurrence/);
   });

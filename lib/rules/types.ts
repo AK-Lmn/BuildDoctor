@@ -57,7 +57,10 @@ export interface RuleFinding {
   evidence: Array<Omit<EvidenceItem, 'id'>>;
   recommendedAction: string;
   patches?: RulePatch[];
+  /** Commands that complete the fix. */
   commands?: string[];
+  /** Commands that only check the result. */
+  checkCommands?: string[];
 }
 
 export interface Rule {

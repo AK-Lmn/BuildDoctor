@@ -163,11 +163,15 @@ export default function ReportView({ input, result, onNewDiagnosis, onAnalyzeAga
     setTimeout(() => URL.revokeObjectURL(url), 5000);
   }, [result]);
 
-  // Rules own the verified fix: its commands and diffs are shown once, right under the diagnosis.
-  const verifiedCommands = [...new Set(deterministicFindings.flatMap(f => f.commands ?? []))];
+  // Rules own the verified fix: its diff, then the commands that finish it, then the commands that only check it.
+  // Each is shown once, right under the diagnosis.
+  const fixCommands = [...new Set(deterministicFindings.flatMap(f => f.commands ?? []))];
+  const checkCommands = [...new Set(deterministicFindings.flatMap(f => f.checkCommands ?? []))].filter(c => !fixCommands.includes(c));
+  const verifiedCommands = [...fixCommands, ...checkCommands];
   const rulePatches = report.suggestedPatches.filter(p => p.source === 'rule');
   const modelPatches = report.suggestedPatches.filter(p => p.source !== 'rule');
-  const hasFix = verifiedCommands.length > 0 || rulePatches.length > 0;
+  const hasFix = fixCommands.length > 0 || rulePatches.length > 0;
+  const hasFixBlock = hasFix || checkCommands.length > 0;
   const planTitles = new Set(report.repairPlan.map(step => step.title));
 
   const filteredFindings = deterministicFindings.filter(f => !SEVERITY_FILTERS.has(filter) || f.severity === filter);
@@ -254,23 +258,29 @@ export default function ReportView({ input, result, onNewDiagnosis, onAnalyzeAga
         )}
       </Card>
 
-      {hasFix && (filter === 'all' || filter === 'patches') && (
+      {hasFixBlock && (filter === 'all' || filter === 'patches') && (
         <Card labelledBy="fix-first-title">
-          <SectionTitle id="fix-first-title">Fix first</SectionTitle>
-          {verifiedCommands.length > 0 && (
-            <>
-              <p className="mb-2 text-sm text-fg-muted">Run from the repository root:</p>
-              <CodeBlock label="Fix commands">{verifiedCommands.join('\n')}</CodeBlock>
-            </>
-          )}
+          <SectionTitle id="fix-first-title">{hasFix ? 'Fix first' : 'Check first'}</SectionTitle>
           {rulePatches.length > 0 && (
-            <ul className={cn('m-0 flex list-none flex-col gap-8 p-0', verifiedCommands.length > 0 && 'mt-6')}>
+            <ul className="m-0 flex list-none flex-col gap-8 p-0">
               {rulePatches.map((patch, i) => (
                 <PatchItem key={i} patch={patch} />
               ))}
             </ul>
           )}
-          <p className="mt-6 mb-0 text-sm text-fg-muted">Review every change before applying it. BuildDoctor does not modify your repository.</p>
+          {fixCommands.length > 0 && (
+            <div className={cn(rulePatches.length > 0 && 'mt-6')}>
+              <p className="mb-2 text-sm text-fg-muted">{rulePatches.length > 0 ? 'Then run from the repository root:' : 'Run from the repository root:'}</p>
+              <CodeBlock label="Fix commands">{fixCommands.join('\n')}</CodeBlock>
+            </div>
+          )}
+          {checkCommands.length > 0 && (
+            <div className={cn(hasFix && 'mt-6')}>
+              <p className="mb-2 text-sm text-fg-muted">{hasFix ? 'Then check it:' : 'Run from the repository root:'}</p>
+              <CodeBlock label="Check commands">{checkCommands.join('\n')}</CodeBlock>
+            </div>
+          )}
+          {hasFix && <p className="mt-6 mb-0 text-sm text-fg-muted">Review every change before applying it. BuildDoctor does not modify your repository.</p>}
         </Card>
       )}
 

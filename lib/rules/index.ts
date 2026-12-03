@@ -79,6 +79,7 @@ export function runRules(ctx: RuleContext, options: RunRulesOptions = {}): RunRu
           recommendedAction: raw.recommendedAction,
           ...(raw.patches?.length ? { patches: raw.patches } : {}),
           ...(raw.commands?.length ? { commands: raw.commands } : {}),
+          ...(raw.checkCommands?.length ? { checkCommands: raw.checkCommands } : {}),
         });
       });
     } catch (err) {

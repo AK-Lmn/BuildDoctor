@@ -72,8 +72,9 @@ function beforeAfterDiff(patch) {
 /**
  * @param {Patch[]} patches
  * @param {number} maxDiffChars
+ * @param {boolean} [open] show the diff expanded: the verified fix should not hide behind a click
  */
-function patchesSection(patches, maxDiffChars) {
+function patchesSection(patches, maxDiffChars, open = false) {
   if (!patches.length) return '';
   const parts = patches.map(patch => {
     const diff = patch.diff ?? beforeAfterDiff(patch);
@@ -81,9 +82,9 @@ function patchesSection(patches, maxDiffChars) {
     return `**\`${patch.file}\`** — ${oneLine(patch.rationale)}\n${fence(clipped, 'diff')}`;
   });
   return [
-    `<details>\n<summary>Patches (${patches.length})</summary>\n`,
+    `<details${open ? ' open' : ''}>\n<summary>Patches (${patches.length})</summary>\n`,
     parts.join('\n\n'),
-    patches.some(p => p.op === 'delete') ? '\nDeletions are covered by the commands above.\n</details>' : '\n</details>',
+    patches.some(p => p.op === 'delete') ? '\nDeletions are covered by the commands below.\n</details>' : '\n</details>',
   ].join('\n');
 }
 
@@ -95,7 +96,10 @@ export function buildComment(response, run) {
   const { report, deterministicFindings: findings = [] } = response;
   const sha7 = String(run.sha ?? '').slice(0, 7);
 
-  const verifiedCommands = unique(findings.flatMap(f => f.commands ?? []));
+  // Commands that finish the fix, and commands that only check it. They are shown in that order, and never mixed.
+  const fixCommands = unique(findings.flatMap(f => f.commands ?? []));
+  const checkCommands = unique(findings.flatMap(f => f.checkCommands ?? [])).filter(c => !fixCommands.includes(c));
+  const verifiedCommands = [...fixCommands, ...checkCommands];
   const aiCommands = report.usedAI
     ? unique((report.repairPlan ?? []).flatMap(step => step.commands ?? [])).filter(c => !verifiedCommands.includes(c))
     : [];
@@ -132,13 +136,20 @@ export function buildComment(response, run) {
     /** @type {string[]} */
     const out = [...header];
     out.push(`**${defuse(pd.title)}** (${pd.severity}, ${pd.confidence} confidence)`, '', defuse(pd.summary), '');
-    if (pd.whyItFails && pd.whyItFails !== pd.summary) out.push(defuse(pd.whyItFails), '');
+    // A verified patch says exactly what to do, so the rule's hedged generic advice would only repeat it less well.
+    if (pd.whyItFails && pd.whyItFails !== pd.summary && ruleDiffs.length === 0) out.push(defuse(pd.whyItFails), '');
 
-    if (verifiedCommands.length) {
-      out.push('### Fix it', 'Run from the repository root:', '', fence(verifiedCommands.join('\n'), 'bash'), '');
+    const hasFix = ruleDiffs.length > 0 || fixCommands.length > 0;
+    if (hasFix || checkCommands.length > 0) {
+      out.push(hasFix ? '### Fix it' : '### Check it');
+      if (ruleDiffs.length > 0) out.push('Apply the patch:', '', patchesSection(ruleDiffs, maxDiffChars, true), '');
+      if (fixCommands.length > 0) {
+        out.push(ruleDiffs.length > 0 ? 'Then run from the repository root:' : 'Run from the repository root:', '', fence(fixCommands.join('\n'), 'bash'), '');
+      }
+      if (checkCommands.length > 0) {
+        out.push(hasFix ? 'Then check it:' : 'Run from the repository root:', '', fence(checkCommands.join('\n'), 'bash'), '');
+      }
     }
-    const ruleSection = patchesSection(ruleDiffs, maxDiffChars);
-    if (ruleSection) out.push(ruleSection, '');
 
     if (findings.length) {
       out.push('### What BuildDoctor found', '', '| Severity | Issue | Rule |', '| --- | --- | --- |');

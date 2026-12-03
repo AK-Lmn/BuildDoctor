@@ -97,7 +97,8 @@ function buildPrompt(
   const deterministicSummary = deterministicFindings
     .map(f => {
       const fix = f.patches?.length ? ` | verified diff available for: ${f.patches.map(p => p.file).join(', ')}` : '';
-      const cmds = f.commands?.length ? ` | commands: ${f.commands.join(' && ')}` : '';
+      const all = [...(f.commands ?? []), ...(f.checkCommands ?? [])];
+      const cmds = all.length ? ` | commands: ${all.join(' && ')}` : '';
       return `- [${f.severity.toUpperCase()}] ${f.ruleId ?? f.category}: ${f.title}${fix}${cmds}`;
     })
     .join('\n');
@@ -502,7 +503,7 @@ export function buildDeterministicReport(
       description: finding.recommendedAction,
       risk: 'low' as const,
       ...(finding.patches?.length ? { files: [...new Set(finding.patches.map(p => p.file))] } : {}),
-      ...(finding.commands?.length ? { commands: finding.commands } : {}),
+      ...((finding.commands?.length || finding.checkCommands?.length) ? { commands: [...(finding.commands ?? []), ...(finding.checkCommands ?? [])] } : {}),
       expectedOutcome: index === 0 ? 'The primary identified issue will be resolved.' : 'This contributing issue will be resolved.',
     })),
     suggestedPatches: toSuggestedPatches(findings),
