@@ -78,7 +78,7 @@ Error: Command failed with exit code 1
     expect(report.status).toMatch(/diagnosed|partial/);
     expect(report.usedAI).toBe(false);
     expect(report.repairPlan.length).toBeGreaterThan(0);
-    expect(report.unresolvedQuestions.length).toBeGreaterThan(0);
+    expect(report.unresolvedQuestions).toEqual([]); // nothing to ask, and no nag about AI being off
 
     // 6. Validate response shape
     const response: DiagnoseResponse = {

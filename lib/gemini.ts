@@ -472,7 +472,7 @@ export function buildDeterministicReport(
         'What does the build log show before the failure?',
       ],
       limitations: [
-        aiMessage,
+        ...(aiState === 'not-configured' ? [] : [aiMessage]),
         'Limited evidence available for diagnosis',
       ],
       usedAI: false,
@@ -513,8 +513,9 @@ export function buildDeterministicReport(
         expectedOutcome: 'Build succeeds without errors',
       },
     ],
-    unresolvedQuestions: ['AI analysis was not performed — provide a GEMINI_API_KEY for full diagnosis.'],
-    limitations: ['AI analysis unavailable — only deterministic patterns were used.'],
+    // With no key set, AI is off by choice: say nothing about it. Other states add their own explanation below.
+    unresolvedQuestions: [],
+    limitations: [],
     usedAI: false,
     severityCounts: {
       critical: findings.filter(f => f.severity === 'critical').length,

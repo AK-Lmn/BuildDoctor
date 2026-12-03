@@ -27,6 +27,32 @@ function makeFinding(overrides: Partial<DeterministicFinding> = {}): Determinist
   };
 }
 
+describe('buildDeterministicReport: AI switched off on purpose', () => {
+  const notes = (report: ReturnType<typeof buildDeterministicReport>) => [...report.limitations, ...report.unresolvedQuestions].join(' ');
+  const NAG = /GEMINI|AI analysis|AI synthesis|model/i;
+
+  it('does not mention AI when there are findings', () => {
+    expect(notes(buildDeterministicReport([makeFinding()], 'not-configured'))).not.toMatch(NAG);
+  });
+
+  it('does not mention AI when a log was given but nothing was recognized', () => {
+    const report = buildDeterministicReport([], 'not-configured', { hasLog: true, filesInspected: 3 });
+    expect(report.status).toBe('insufficient-evidence');
+    expect(notes(report)).not.toMatch(NAG);
+    expect(report.limitations).toContain('Limited evidence available for diagnosis'); // the real limitation stays
+  });
+
+  it('does not mention AI for a clean repository', () => {
+    expect(notes(buildDeterministicReport([], 'not-configured', { hasLog: false, filesInspected: 5 }))).not.toMatch(NAG);
+  });
+
+  it('still explains every state where AI was expected and did not deliver', () => {
+    for (const state of ['provider-error', 'timeout', 'invalid-structured-output', 'skipped', 'budget-exhausted'] as const) {
+      expect(notes(buildDeterministicReport([makeFinding()], state)), state).toMatch(/\bAI\b/);
+    }
+  });
+});
+
 describe('buildDeterministicReport: healthy repository', () => {
   it('says "No problems found" when a repository was analyzed, no log was given and no rule fired', () => {
     const report = buildDeterministicReport([], 'not-configured', { hasLog: false, filesInspected: 11 });

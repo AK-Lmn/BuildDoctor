@@ -19,7 +19,9 @@ describe('Gemini synthesis fallback states', () => {
   it('reports a missing key without claiming a provider failure', async () => {
     const result = await runGeminiDiagnosis(input, null, null, [], []);
     expect(result.state).toBe('not-configured');
-    expect(result.report.limitations.join(' ')).toContain('GEMINI_API_KEY');
+    // Leaving the key unset is a choice, not a fault, so the report must not nag about it.
+    const notes = [...result.report.limitations, ...result.report.unresolvedQuestions].join(' ');
+    expect(notes).not.toMatch(/GEMINI|AI analysis|AI synthesis/i);
   });
 
   it('classifies provider non-2xx failures safely', async () => {
