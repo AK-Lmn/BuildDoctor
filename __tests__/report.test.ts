@@ -27,6 +27,26 @@ function makeFinding(overrides: Partial<DeterministicFinding> = {}): Determinist
   };
 }
 
+describe('buildDeterministicReport: healthy repository', () => {
+  it('says "No problems found" when a repository was analyzed, no log was given and no rule fired', () => {
+    const report = buildDeterministicReport([], 'not-configured', { hasLog: false, filesInspected: 11 });
+    expect(report.status).toBe('no-issues');
+    expect(report.primaryDiagnosis.title).toBe('No problems found');
+    expect(report.primaryDiagnosis.summary).toMatch(/11 files/);
+    expect(report.repairPlan).toEqual([]);
+    expect(report.limitations.join(' ')).toMatch(/does not prove the build passes/i);
+    DiagnosisReport.parse(report);
+  });
+
+  it('stays "insufficient evidence" when a log was given but nothing in it was recognized', () => {
+    expect(buildDeterministicReport([], 'not-configured', { hasLog: true, filesInspected: 11 }).status).toBe('insufficient-evidence');
+  });
+
+  it('stays "insufficient evidence" when nothing was analyzed at all', () => {
+    expect(buildDeterministicReport([], 'not-configured', { hasLog: false, filesInspected: 0 }).status).toBe('insufficient-evidence');
+  });
+});
+
 describe('buildDeterministicReport', () => {
   it('returns insufficient-evidence when no findings', () => {
     const report = buildDeterministicReport([]);

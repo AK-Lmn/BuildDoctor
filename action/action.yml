@@ -14,6 +14,13 @@ inputs:
     description: Base URL of the BuildDoctor server that analyzes the log. Point this at your own deployment to keep logs in-house.
     required: false
     default: https://build-doctor.vercel.app
+  api-token:
+    description: Bearer token for the BuildDoctor server. Without one the server treats the run as an anonymous client and applies the public rate limit. Store it as a secret.
+    required: false
+  allow-ai-for-private:
+    description: Let the server send a private repository's failed log to the AI model. Off by default, because a log can contain anything the build printed.
+    required: false
+    default: 'false'
   max-log-chars:
     description: Maximum characters of failed-job log to send. The end of the log is kept.
     required: false

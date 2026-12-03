@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * Builds the pull-request comment from a BuildDoctor diagnosis.
  * Plain ESM with no dependencies: it runs inside the GitHub Action and inside the app's webhook route.
@@ -9,37 +10,58 @@ export const AI_LABEL = 'AI-suggested, not verified — check before running.';
 const MAX_COMMENT_CHARS = 60_000;
 const MAX_FINDING_ROWS = 10;
 
-/** One comment per workflow per pull request: the marker is how a later run finds and updates it. */
+/**
+ * One comment per workflow per pull request: the marker is how a later run finds and updates it.
+ * @param {string | undefined} workflow
+ */
 export const commentMarker = workflow => `<!-- builddoctor:diagnosis workflow=${encodeURIComponent(workflow ?? 'workflow')} -->`;
 
-/** A fence longer than any backtick run inside, so content can never close it early. */
+/**
+ * A fence longer than any backtick run inside, so content can never close it early.
+ * @param {string} content
+ * @param {string} [lang]
+ */
 function fence(content, lang = '') {
   const longest = Math.max(2, ...(content.match(/`+/g) ?? []).map(run => run.length));
   const ticks = '`'.repeat(longest + 1);
   return `${ticks}${lang}\n${content}\n${ticks}`;
 }
 
-/** Stops model-written text from @mentioning (and notifying) real accounts or teams. */
+/**
+ * Stops model-written text from @mentioning (and notifying) real accounts or teams.
+ * @param {unknown} text
+ */
 function defuse(text) {
-  return String(text ?? '').replace(/@(?=[A-Za-z0-9_])/g, '@\u200b');
+  return String(text ?? '').replace(/@(?=[A-Za-z0-9_])/g, '@​');
 }
 
+/** @param {unknown} text */
 const oneLine = text => defuse(text).replace(/\s+/g, ' ').replace(/\|/g, '\\|').trim();
 
-function unique(list) {
-  return [...new Set(list.filter(Boolean))];
+/** @param {Array<string | undefined>} items */
+function unique(items) {
+  return [...new Set(items.filter(/** @returns {item is string} */ item => Boolean(item)))];
 }
 
+/** @typedef {import('../../lib/types').SuggestedPatch} Patch */
+/** @typedef {import('../../lib/types').DiagnoseResponse} DiagnoseResponse */
+
+/** @param {DiagnoseResponse['report']} report */
 function rulePatches(report) {
   return (report.suggestedPatches ?? []).filter(p => p.source === 'rule');
 }
 
+/** @param {DiagnoseResponse['report']} report */
 function aiPatches(report) {
   return (report.suggestedPatches ?? []).filter(p => p.source === 'ai');
 }
 
-/** Renders a model-written before/after pair as diff lines. Only real lines get a marker. */
+/**
+ * Renders a model-written before/after pair as diff lines. Only real lines get a marker.
+ * @param {Patch} patch
+ */
 function beforeAfterDiff(patch) {
+  /** @param {string | undefined} text */
   const lines = text => String(text ?? '').split('\n');
   return [
     ...(patch.before ? lines(patch.before).map(l => `- ${l}`) : []),
@@ -47,6 +69,10 @@ function beforeAfterDiff(patch) {
   ].join('\n');
 }
 
+/**
+ * @param {Patch[]} patches
+ * @param {number} maxDiffChars
+ */
 function patchesSection(patches, maxDiffChars) {
   if (!patches.length) return '';
   const parts = patches.map(patch => {
@@ -62,7 +88,7 @@ function patchesSection(patches, maxDiffChars) {
 }
 
 /**
- * @param {import('../../lib/types').DiagnoseResponse} response
+ * @param {DiagnoseResponse} response
  * @param {{ workflow: string; url: string; sha: string; failedJobs?: string[] }} run
  */
 export function buildComment(response, run) {
@@ -101,7 +127,9 @@ export function buildComment(response, run) {
   }
 
   const pd = report.primaryDiagnosis;
+  /** @param {number} maxDiffChars */
   const assemble = maxDiffChars => {
+    /** @type {string[]} */
     const out = [...header];
     out.push(`**${defuse(pd.title)}** (${pd.severity}, ${pd.confidence} confidence)`, '', defuse(pd.summary), '');
     if (pd.whyItFails && pd.whyItFails !== pd.summary) out.push(defuse(pd.whyItFails), '');

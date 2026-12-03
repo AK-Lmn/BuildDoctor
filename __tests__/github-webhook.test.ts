@@ -1,5 +1,8 @@
 import crypto from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({ generateContent: vi.fn() }));
+vi.mock('@google/genai', () => ({ GoogleGenAI: class { models = { generateContent: mocks.generateContent }; } }));
 import { NextRequest } from 'next/server';
 import { POST } from '@/app/api/github/webhook/route';
 import { createAppJwt, verifyWebhookSignature } from '@/lib/github/app';
@@ -71,6 +74,9 @@ describe('POST /api/github/webhook', () => {
       if (u.endsWith('/app/installations/555/access_tokens')) return json({ token: 'ghs_install' }, 201);
       if (/\/actions\/runs\/42\/jobs/.test(u)) return json({ jobs: [{ id: 11, name: 'build', conclusion: 'failure' }] });
       if (/\/actions\/jobs\/11\/logs/.test(u)) return new Response('npm ERR! code ERESOLVE\nsrc/a.ts(1,1): error TS2339: x', { status: 200 });
+      if (/\/repos\/o\/r$/.test(u)) return json({ full_name: 'o/r', default_branch: 'main', private: false, description: null, size: 1, language: 'TypeScript' });
+      if (u.includes('/git/trees/')) return json({ truncated: false, tree: [] });
+      if (/\/pulls\?/.test(u)) return json([{ number: 7, head: { sha: 'b'.repeat(40) } }]);
       if (/\/issues\/7\/comments/.test(u) && method === 'GET') return json([]);
       if (/\/issues\/7\/comments/.test(u) && method === 'POST') return json({ id: 1 }, 201);
       return json({ message: 'unexpected ' + u }, 404);
@@ -117,5 +123,46 @@ describe('POST /api/github/webhook', () => {
   it('treats the log as log-only for a private repository: no repository fetch is attempted', async () => {
     await POST(request(failedRun)); // failedRun.repository.private === true
     expect(github.some(c => /\/git\/trees\//.test(c.url) || /\/repos\/o\/r$/.test(c.url))).toBe(false);
+  });
+
+  it('handles a run from a fork, where GitHub sends an empty pull_requests list', async () => {
+    const forkRun = { ...failedRun, workflow_run: { ...failedRun.workflow_run, event: 'pull_request', pull_requests: [], head_branch: 'fix', head_repository: { owner: { login: 'forker' } } } };
+    const res = await POST(request(forkRun));
+    expect(res.status).toBe(202);
+    expect(github.some(c => /\/pulls\?/.test(c.url))).toBe(true);
+    expect(github.some(c => c.method === 'POST' && /\/issues\/7\/comments/.test(c.url))).toBe(true);
+  });
+
+  it('still ignores a failed run that no pull request triggered', async () => {
+    const pushRun = { ...failedRun, workflow_run: { ...failedRun.workflow_run, event: 'push', pull_requests: [] } };
+    const res = await POST(request(pushRun));
+    expect(res.status).toBe(202);
+    expect(github).toHaveLength(0);
+  });
+
+  describe('private repository logs and the model', () => {
+    beforeEach(() => {
+      process.env.GEMINI_API_KEY = 'k';
+      mocks.generateContent.mockResolvedValue({ text: JSON.stringify({ primaryDiagnosis: { title: 'AI', category: 'PEER_DEPENDENCY_CONFLICT', severity: 'high', confidence: 'high', summary: 's', whyItFails: 'w' } }) });
+    });
+    afterEach(() => { delete process.env.GEMINI_API_KEY; delete process.env.BUILDDOCTOR_AI_PRIVATE_LOGS; mocks.generateContent.mockReset(); });
+
+    it('does not send a private repository log to the model by default', async () => {
+      await POST(request(failedRun)); // failedRun.repository.private === true
+      expect(mocks.generateContent).not.toHaveBeenCalled();
+      const comment = github.find(c => c.method === 'POST' && /\/issues\/7\/comments/.test(c.url))!;
+      expect((comment.body as { body: string }).body).toContain('Peer dependency conflict'); // the deterministic diagnosis still arrives
+    });
+
+    it('does when the operator opted in', async () => {
+      process.env.BUILDDOCTOR_AI_PRIVATE_LOGS = 'true';
+      await POST(request(failedRun));
+      expect(mocks.generateContent).toHaveBeenCalledTimes(1);
+    });
+
+    it('always lets a public repository use the model', async () => {
+      await POST(request({ ...failedRun, repository: { full_name: 'o/r', private: false } }));
+      expect(mocks.generateContent).toHaveBeenCalledTimes(1);
+    });
   });
 });

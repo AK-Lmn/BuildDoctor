@@ -17,6 +17,8 @@ export interface RepoAnalysis {
   findings: DeterministicFinding[];
   /** SHA-256 of the config files. Stable across runs when configuration is unchanged. */
   contextHash: string;
+  /** Rules evaluated against this repository. */
+  rulesRun: number;
   cached: boolean;
 }
 
@@ -38,8 +40,8 @@ export async function analyzeRepoFiles(files: GitHubFile[], repositoryName: stri
   if (hit) return { ...hit, cached: true };
 
   const snapshot = detectProject(files, repositoryName, ref);
-  const findings = runRules({ files, log: null, snapshot }, { only: 'repo', max: Infinity }).findings;
-  const value: CachedRepoAnalysis = { snapshot, findings, contextHash: hashConfigFiles(files) };
+  const { findings, rulesRun } = runRules({ files, log: null, snapshot }, { only: 'repo', max: Infinity });
+  const value: CachedRepoAnalysis = { snapshot, findings, contextHash: hashConfigFiles(files), rulesRun };
   await cache.set(key, value);
   return { ...value, cached: false };
 }

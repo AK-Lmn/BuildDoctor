@@ -8,6 +8,7 @@ export const DiagnosticCategory = z.enum([
   'LOCKFILE_CONFLICT',
   'PEER_DEPENDENCY_CONFLICT',
   'MODULE_NOT_FOUND',
+  'FILE_NOT_FOUND',
   'IMPORT_CASING_MISMATCH',
   'PATH_ALIAS_MISMATCH',
   'MISSING_DEPENDENCY',
@@ -129,7 +130,8 @@ export const RulePatch = z.object({
 });
 export type RulePatch = z.infer<typeof RulePatch>;
 
-export const AI_PATCH_LABEL = 'AI-suggested, not verified — check before running.';
+// One definition, shared with the CI comment builder so the two can never drift.
+export { AI_LABEL as AI_PATCH_LABEL } from '../action/src/comment.mjs';
 
 export const SuggestedPatch = z.object({
   file: z.string().max(500),
@@ -230,13 +232,13 @@ export type StructuredDiagnostic = z.infer<typeof StructuredDiagnostic>;
 
 // ── Diagnosis Report ──────────────────────────────────────────────────────────
 
-export const DiagnosisStatus = z.enum(['diagnosed', 'partial', 'insufficient-evidence']);
+export const DiagnosisStatus = z.enum(['diagnosed', 'partial', 'insufficient-evidence', 'no-issues']);
 export type DiagnosisStatus = z.infer<typeof DiagnosisStatus>;
 
 export const AiSynthesisState = z.enum([
   /** Only appears in a streamed preliminary report: the model call has not finished yet. */
   'pending',
-  'used', 'not-configured', 'provider-error', 'timeout', 'invalid-structured-output', 'evidence-validation-failed',
+  'used', 'not-configured', 'skipped', 'budget-exhausted', 'provider-error', 'timeout', 'invalid-structured-output', 'evidence-validation-failed',
 ]);
 export type AiSynthesisState = z.infer<typeof AiSynthesisState>;
 
@@ -275,6 +277,8 @@ export const DiagnoseInput = z.object({
   buildLog: z.string().max(LIMITS.BUILD_LOG_MAX_CHARS).optional(),
   projectContext: z.string().max(LIMITS.PROJECT_CONTEXT_MAX_CHARS).optional(),
   platform: z.enum(['local', 'vercel', 'netlify', 'github-actions', 'other']),
+  /** Set false to keep this request's log and files away from the model (for example, private repositories). */
+  allowAi: z.boolean().optional(),
 });
 export type DiagnoseInput = z.infer<typeof DiagnoseInput>;
 
@@ -308,6 +312,8 @@ export const DiagnoseResponse = z.object({
   aiMeta: AiMeta.optional(),
   /** SHA-256 of the repository's config files. Equal hashes mean an identical configuration. */
   contextHash: z.string().optional(),
+  /** How many rules were actually evaluated for this request. */
+  rulesRun: z.number().int().nonnegative().optional(),
   processingMs: z.number().int().nonnegative(),
 });
 export type DiagnoseResponse = z.infer<typeof DiagnoseResponse>;
@@ -323,6 +329,8 @@ export const ErrorCode = z.enum([
   'GITHUB_FETCH_FAILED',
   'LOG_TOO_LARGE',
   'UNSUPPORTED_FILE',
+  'RATE_LIMITED',
+  'INVALID_TOKEN',
   'GEMINI_NOT_CONFIGURED',
   'AI_ANALYSIS_FAILED',
   'RESPONSE_TOO_LARGE',
@@ -367,6 +375,8 @@ export type DiagnoseEvent =
   | { type: 'stage'; stage: DiagnoseStage; status: 'start' | 'done'; elapsedMs: number; detail?: string }
   | { type: 'findings'; source: 'log' | 'repo'; findings: DeterministicFinding[]; elapsedMs: number }
   | { type: 'snapshot'; snapshot: ProjectSnapshot; elapsedMs: number }
+  /** GitHub's own rate-limit headers from the first response. Only sent for repository runs. */
+  | { type: 'github'; rateLimit: GithubRateLimit; elapsedMs: number }
   /** Deterministic-only report, sent while AI synthesis is still running. */
   | { type: 'preliminary'; response: DiagnoseResponse; elapsedMs: number }
   | { type: 'complete'; response: DiagnoseResponse; elapsedMs: number }

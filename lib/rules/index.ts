@@ -14,6 +14,7 @@ import missingBuildScript from './missing-build-script';
 import malformedPackageJson from './malformed-package-json';
 import duplicateDependencies from './duplicate-dependencies';
 import nodeVersionMismatch from './node-version-mismatch';
+import ciNodeVersion from './ci-node-version';
 import { LOG_RULES } from './log-signals';
 
 export const REPO_RULES: Rule[] = [
@@ -23,6 +24,7 @@ export const REPO_RULES: Rule[] = [
   malformedPackageJson,
   duplicateDependencies,
   nodeVersionMismatch,
+  ciNodeVersion,
 ];
 
 export const ALL_RULES: Rule[] = [...REPO_RULES, ...LOG_RULES];
@@ -38,6 +40,8 @@ export interface RunRulesResult {
   findings: DeterministicFinding[];
   /** Rules that threw. A failing rule never prevents the others from running. */
   errors: Array<{ ruleId: string; message: string }>;
+  /** Rules that were evaluated. Rules skipped for lack of input do not count. */
+  rulesRun: number;
 }
 
 const SEVERITY_WEIGHT: Record<Severity, number> = { critical: 4, high: 3, medium: 2, low: 1 };
@@ -52,12 +56,14 @@ export function runRules(ctx: RuleContext, options: RunRulesOptions = {}): RunRu
   const rules = (options.rules ?? ALL_RULES).filter(rule => !options.only || rule.meta.inputs.includes(options.only));
   const findings: DeterministicFinding[] = [];
   const errors: RunRulesResult['errors'] = [];
+  let rulesRun = 0;
 
   for (const rule of rules) {
     // Repo rules need files; log rules need a log. Skipping avoids pointless work.
     if (rule.meta.inputs.includes('repo') && !rule.meta.inputs.includes('log') && ctx.files.length === 0) continue;
     if (rule.meta.inputs.includes('log') && !rule.meta.inputs.includes('repo') && !ctx.log?.matchedSignals.length) continue;
 
+    rulesRun++;
     try {
       rule.check(ctx).forEach((raw, index) => {
         const id = index === 0 ? `det-${rule.meta.id}` : `det-${rule.meta.id}-${index + 1}`;
@@ -80,5 +86,5 @@ export function runRules(ctx: RuleContext, options: RunRulesOptions = {}): RunRu
     }
   }
 
-  return { findings: rankFindings(findings).slice(0, options.max ?? LIMITS.FINDINGS_MAX), errors };
+  return { findings: rankFindings(findings).slice(0, options.max ?? LIMITS.FINDINGS_MAX), errors, rulesRun };
 }

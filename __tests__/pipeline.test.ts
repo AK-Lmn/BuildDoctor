@@ -25,23 +25,37 @@ function stubGitHub() {
   }));
 }
 
+/**
+ * Runs the pipeline on a fake clock. Stubbed network and model delays are advanced explicitly, so every
+ * timing assertion below is exact and cannot flake on a slow machine.
+ */
+async function settle<T>(promise: Promise<T>): Promise<T> {
+  const outcome = promise.then(value => ({ ok: true as const, value }), error => ({ ok: false as const, error }));
+  let done = false;
+  void outcome.then(() => { done = true; });
+  while (!done) await vi.advanceTimersByTimeAsync(25);
+  const result = await outcome;
+  if (!result.ok) throw result.error;
+  return result.value;
+}
+
 async function collect(input: DiagnoseInput, repo?: { owner: string; repo: string; ref?: string }) {
   const events: Array<DiagnoseEvent & { at: number; githubCallsAtEmit: number }> = [];
-  const t0 = performance.now();
-  const response = await runDiagnosis({
+  const t0 = Date.now();
+  const response = await settle(runDiagnosis({
     input,
     repo,
     signal: new AbortController().signal,
-    emit: e => events.push({ ...e, at: performance.now() - t0, githubCallsAtEmit: github.calls }),
-  });
+    emit: e => events.push({ ...e, at: Date.now() - t0, githubCallsAtEmit: github.calls }),
+  }));
   return { events, response };
 }
 
 const LOG = "Module not found: Can't resolve '@/x'\nsrc/a.ts(1,1): error TS2339: nope";
 
 describe('diagnosis pipeline events', () => {
-  beforeEach(() => { github.calls = 0; github.delayMs = 0; delete process.env.GEMINI_API_KEY; stubGitHub(); });
-  afterEach(() => { vi.unstubAllGlobals(); mocks.generateContent.mockReset(); delete process.env.GEMINI_API_KEY; });
+  beforeEach(() => { vi.useFakeTimers(); github.calls = 0; github.delayMs = 0; delete process.env.GEMINI_API_KEY; stubGitHub(); });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); mocks.generateContent.mockReset(); delete process.env.GEMINI_API_KEY; });
 
   it('announces exactly the stages that will run', async () => {
     const { events } = await collect({ platform: 'vercel', buildLog: LOG });
@@ -65,9 +79,9 @@ describe('diagnosis pipeline events', () => {
     const { events } = await collect({ platform: 'vercel', buildLog: LOG, repositoryUrl: 'https://github.com/o/r' }, { owner: 'o', repo: 'r' });
     const logFindings = events.find(e => e.type === 'findings' && e.source === 'log')!;
     expect(logFindings.githubCallsAtEmit).toBe(0);
-    expect(logFindings.at).toBeLessThan(500);
+    expect(logFindings.at).toBe(0); // nothing was waited for
     const complete = events.find(e => e.type === 'complete')!;
-    expect(complete.at).toBeGreaterThan(logFindings.at + 500); // the repository fetch really did take longer
+    expect(complete.at).toBeGreaterThanOrEqual(750); // metadata, tree and files each took 250ms
     if (logFindings.type === 'findings') expect(logFindings.findings.length).toBeGreaterThan(0);
   });
 
@@ -83,6 +97,51 @@ describe('diagnosis pipeline events', () => {
     expect(repoFindings && repoFindings.type === 'findings' && repoFindings.findings.map(f => f.ruleId)).toContain('missing-build-script');
   });
 
+  it('reports the real GitHub rate limit once the metadata response arrives, and never for log-only runs', async () => {
+    const repo = await collect({ platform: 'vercel', repositoryUrl: 'https://github.com/o/r' }, { owner: 'o', repo: 'r' });
+    const github = repo.events.find(e => e.type === 'github');
+    expect(github && github.type === 'github' && github.rateLimit).toMatchObject({ remaining: 59, limit: 60, authenticated: false });
+    const repoDone = repo.events.find(e => e.type === 'stage' && e.stage === 'repository' && e.status === 'done')!;
+    expect(github!.at).toBeGreaterThanOrEqual(repoDone.at - 5);
+
+    const logOnly = await collect({ platform: 'vercel', buildLog: LOG });
+    expect(logOnly.events.some(e => e.type === 'github')).toBe(false);
+  });
+
+  it('reports a clean repository as no problems, not as a failure to diagnose', async () => {
+    const clean = JSON.stringify({ name: 'app', scripts: { build: 'next build' }, dependencies: { next: '^15' } }, null, 2) + '\n';
+    FILES['package.json'] = clean;
+    try {
+      const { response } = await collect({ platform: 'vercel', repositoryUrl: 'https://github.com/o/r' }, { owner: 'o', repo: 'r' });
+      expect(response.deterministicFindings).toEqual([]);
+      expect(response.report.status).toBe('no-issues');
+    } finally {
+      FILES['package.json'] = PKG;
+    }
+  });
+
+  it('does not call the model for a clean repository, and says AI was skipped rather than not configured', async () => {
+    process.env.GEMINI_API_KEY = 'k';
+    const clean = JSON.stringify({ name: 'app', scripts: { build: 'next build' }, dependencies: { next: '^15' } }, null, 2) + '\n';
+    FILES['package.json'] = clean;
+    try {
+      const { response } = await collect({ platform: 'vercel', repositoryUrl: 'https://github.com/o/r' }, { owner: 'o', repo: 'r' });
+      expect(response.report.status).toBe('no-issues');
+      expect(response.aiSynthesisState).toBe('skipped');
+      expect(mocks.generateContent).not.toHaveBeenCalled();
+    } finally {
+      FILES['package.json'] = PKG;
+    }
+  });
+
+  it('counts the rules it actually ran, so the report can show real numbers', async () => {
+    const logOnly = await collect({ platform: 'vercel', buildLog: LOG });
+    expect(logOnly.response.rulesRun).toBeGreaterThan(0);
+    const repo = await collect({ platform: 'vercel', repositoryUrl: 'https://github.com/o/r' }, { owner: 'o', repo: 'r' });
+    // A repository run evaluates the repo rules too, so it runs strictly more rules than an empty-log run would skip.
+    expect(repo.response.rulesRun).toBeGreaterThanOrEqual(6);
+  });
+
   it('emits the deterministic report while AI synthesis is still running, then the enriched one', async () => {
     process.env.GEMINI_API_KEY = 'k';
     mocks.generateContent.mockImplementation(async () => {
@@ -94,8 +153,8 @@ describe('diagnosis pipeline events', () => {
     const complete = events.find(e => e.type === 'complete')!;
     expect(preliminary.type === 'preliminary' && preliminary.response.aiSynthesisState).toBe('pending');
     expect(preliminary.type === 'preliminary' && preliminary.response.deterministicFindings.length).toBeGreaterThan(0);
-    expect(preliminary.at).toBeLessThan(500);
-    expect(complete.at - preliminary.at).toBeGreaterThanOrEqual(290);
+    expect(preliminary.at).toBe(0);
+    expect(complete.at - preliminary.at).toBeGreaterThanOrEqual(300); // the model took 300ms and the report did not wait for it
     expect(response.aiUsed).toBe(true);
     expect(response.report.primaryDiagnosis.title).toBe('AI title');
   });

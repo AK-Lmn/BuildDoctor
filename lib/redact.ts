@@ -83,14 +83,29 @@ const FALSE_POSITIVE_EXEMPTIONS = new Set([
   'node-modules',
 ]);
 
+/**
+ * A path, not a token: it starts right after a slash, or every segment is a short lowercase word.
+ * Random tokens fail the second test because their segments are not words.
+ */
+function looksLikePath(match: string, text: string, offset: number): boolean {
+  if (!match.includes('/')) return false;
+  if (offset > 0 && text[offset - 1] === '/') return true;
+  const segments = match.split('/');
+  return segments.length >= 3 && segments.every(segment => /^[a-z][a-z0-9_.-]{0,23}$/.test(segment));
+}
+
 export function redactSecrets(text: string): RedactionResult {
   let result = text;
   let count = 0;
 
   for (const { pattern, placeholder } of REDACTION_PATTERNS) {
-    const replaced = result.replace(pattern, (match) => {
+    const replaced = result.replace(pattern, (match, ...rest) => {
       // Skip obvious false positives
       if (FALSE_POSITIVE_EXEMPTIONS.has(match.toLowerCase())) {
+        return match;
+      }
+      // The base64 pattern also matches long paths such as /home/runner/work/app/app/package.json.
+      if (placeholder === '[REDACTED_TOKEN]' && looksLikePath(match, result, rest[rest.length - 2] as number)) {
         return match;
       }
       count++;

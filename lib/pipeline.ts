@@ -12,6 +12,7 @@ import { normalizeBuildLog } from './log-normalizer';
 import { runRules } from './rules';
 import { analyzeRepoFiles, mergeFindings } from './repo-analysis';
 import { buildDeterministicReport, runGeminiDiagnosis } from './gemini';
+import type { AiPolicy } from './policy';
 import type {
   DiagnoseEvent,
   DiagnoseInput,
@@ -38,6 +39,8 @@ export interface PipelineOptions {
   repo?: { owner: string; repo: string; ref?: string };
   emit: (event: DiagnoseEvent) => void;
   signal: AbortSignal;
+  /** Whether the model may be called for this request. Defaults to allowed. */
+  ai?: AiPolicy;
 }
 
 function referencedFilesFromLog(log: ReturnType<typeof normalizeBuildLog> | null): Set<string> {
@@ -62,13 +65,14 @@ function toPipelineError(err: unknown): PipelineError {
   return new PipelineError('GITHUB_FETCH_FAILED', `Repository fetch failed: ${message}`, 502, rateLimit);
 }
 
-export async function runDiagnosis({ input, repo, emit, signal }: PipelineOptions): Promise<DiagnoseResponse> {
+export async function runDiagnosis({ input, repo, emit, signal, ai = { allowed: true } }: PipelineOptions): Promise<DiagnoseResponse> {
   const startedAt = Date.now();
   const elapsed = () => Date.now() - startedAt;
   const stage = (name: DiagnoseStage, status: 'start' | 'done', detail?: string) =>
     emit({ type: 'stage', stage: name, status, elapsedMs: elapsed(), ...(detail ? { detail } : {}) });
 
   const geminiConfigured = !!process.env.GEMINI_API_KEY;
+  const hasLog = !!input.buildLog;
   const stages: DiagnoseStage[] = [
     'input',
     ...(input.buildLog ? (['log'] as const) : []),
@@ -98,6 +102,7 @@ export async function runDiagnosis({ input, repo, emit, signal }: PipelineOption
   let snapshot: ProjectSnapshot | null = null;
   let repoFindings: ReturnType<typeof mergeFindings> = [];
   let contextHash: string | undefined;
+  let repoRulesRun = 0;
 
   if (repo) {
     stage('repository', 'start');
@@ -110,6 +115,7 @@ export async function runDiagnosis({ input, repo, emit, signal }: PipelineOption
         signal,
         (p: RepoProgress) => {
           if (p.stage === 'metadata') {
+            emit({ type: 'github', rateLimit: p.rateLimit, elapsedMs: elapsed() });
             stage('repository', 'done', p.fullName);
             stage('tree', 'start');
           } else if (p.stage === 'tree') {
@@ -133,6 +139,7 @@ export async function runDiagnosis({ input, repo, emit, signal }: PipelineOption
       snapshot = analysis.snapshot;
       repoFindings = analysis.findings;
       contextHash = analysis.contextHash;
+      repoRulesRun = analysis.rulesRun;
       emit({ type: 'snapshot', snapshot, elapsedMs: elapsed() });
       if (repoFindings.length) emit({ type: 'findings', source: 'repo', findings: repoFindings, elapsedMs: elapsed() });
     }
@@ -141,8 +148,8 @@ export async function runDiagnosis({ input, repo, emit, signal }: PipelineOption
   // ── Deterministic merge ──
   stage('checks', 'start');
   // Re-run log rules now that the snapshot is known, so commands use the project's package manager.
-  const logFindings = runRules({ files: [], log: normalizedLog, snapshot: snapshot ?? {} }, { only: 'log', max: Infinity }).findings;
-  const findings = mergeFindings(repoFindings, logFindings);
+  const logRun = runRules({ files: [], log: normalizedLog, snapshot: snapshot ?? {} }, { only: 'log', max: Infinity });
+  const findings = mergeFindings(repoFindings, logRun.findings);
   stage('checks', 'done', `${findings.length} issue(s)`);
 
   const base = {
@@ -151,6 +158,7 @@ export async function runDiagnosis({ input, repo, emit, signal }: PipelineOption
     filesInspected: files.map(f => f.path),
     githubRateLimit,
     contextHash,
+    rulesRun: repoRulesRun + logRun.rulesRun,
   };
 
   // ── AI synthesis ──
@@ -160,13 +168,24 @@ export async function runDiagnosis({ input, repo, emit, signal }: PipelineOption
   let aiSynthesisState: DiagnoseResponse['aiSynthesisState'] = 'not-configured';
   let aiMeta: DiagnoseResponse['aiMeta'];
 
-  if (geminiConfigured) {
+  // A clean repository with no log has nothing to explain. Calling the model would only invite it to invent a problem.
+  const nothingToExplain = findings.length === 0 && !hasLog && files.length > 0;
+
+  if (geminiConfigured && !ai.allowed) {
+    aiSynthesisState = ai.reason;
+    report = buildDeterministicReport(findings, aiSynthesisState, { hasLog, filesInspected: files.length });
+    stage('synthesis', 'done', ai.reason === 'skipped' ? 'AI skipped for this request; deterministic report only' : 'AI budget used up; deterministic report only');
+  } else if (geminiConfigured && nothingToExplain) {
+    aiSynthesisState = 'skipped';
+    report = buildDeterministicReport(findings, aiSynthesisState, { hasLog, filesInspected: files.length });
+    stage('synthesis', 'done', 'Nothing to explain; no model call made');
+  } else if (geminiConfigured) {
     // The user can read the deterministic report now; the model only enriches it.
     emit({
       type: 'preliminary',
       response: {
         ...base,
-        report: buildDeterministicReport(findings, 'pending'),
+        report: buildDeterministicReport(findings, 'pending', { hasLog, filesInspected: files.length }),
         aiUsed: false,
         aiSynthesisState: 'pending',
         processingMs: elapsed(),
@@ -190,14 +209,14 @@ export async function runDiagnosis({ input, repo, emit, signal }: PipelineOption
       }
     } catch {
       aiSynthesisState = 'provider-error';
-      report = buildDeterministicReport(findings, aiSynthesisState);
+      report = buildDeterministicReport(findings, aiSynthesisState, { hasLog, filesInspected: files.length });
     }
     const detail = aiUsed
       ? `${aiMeta?.model ?? 'model'} (${aiMeta?.tier ?? 'fast'}${aiMeta?.cached ? ', cached' : ''}${aiMeta?.fellBack ? ', fell back' : ''})`
       : `AI unavailable (${aiSynthesisState}); deterministic report kept`;
     stage('synthesis', 'done', detail);
   } else {
-    report = buildDeterministicReport(findings, 'not-configured');
+    report = buildDeterministicReport(findings, 'not-configured', { hasLog, filesInspected: files.length });
     stage('synthesis', 'done', 'AI not configured; deterministic report only');
   }
 

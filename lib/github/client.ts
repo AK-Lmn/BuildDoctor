@@ -203,7 +203,7 @@ export function rankCandidateFiles(items: GitHubTreeItem[], referencedFiles: Set
 
 /** Real progress milestones, reported as each GitHub request actually completes. */
 export type RepoProgress =
-  | { stage: 'metadata'; fullName: string; defaultBranch: string }
+  | { stage: 'metadata'; fullName: string; defaultBranch: string; rateLimit: GithubRateLimit }
   | { stage: 'tree'; treeItems: number; candidates: number }
   | { stage: 'files'; fetched: number; total: number };
 
@@ -266,7 +266,7 @@ export async function fetchRepository(
   };
 
   const resolvedRef = ref ?? metaData.default_branch;
-  onProgress?.({ stage: 'metadata', fullName: metadata.fullName, defaultBranch: metadata.defaultBranch });
+  onProgress?.({ stage: 'metadata', fullName: metadata.fullName, defaultBranch: metadata.defaultBranch, rateLimit });
 
   // 2. Fetch recursive Git tree
   const treeUrl = `${GITHUB_API_BASE}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/trees/${encodeURIComponent(resolvedRef)}?recursive=1`;

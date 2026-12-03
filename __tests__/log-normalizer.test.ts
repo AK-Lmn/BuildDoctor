@@ -38,7 +38,7 @@ describe('normalizeBuildLog', () => {
   });
 
   it('strips ANSI codes before processing', () => {
-    const log = '\x1b[31mError: Module not found\x1b[0m\nDetails here';
+    const log = "\x1b[31mModule not found: Can't resolve 'x'\x1b[0m\nDetails here";
     const result = normalizeBuildLog(log);
     // Should have detected MODULE_NOT_FOUND signal
     expect(result.matchedSignals.some(s => s.category === 'MODULE_NOT_FOUND')).toBe(true);

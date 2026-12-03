@@ -95,4 +95,28 @@ describe('redactFileContent', () => {
     expect(result).not.toContain('ghp_');
     expect(result).toContain('hello');
   });
+
+  describe('file paths are not mistaken for tokens', () => {
+    it('keeps a long absolute path readable', () => {
+      const line = "npm error path /home/runner/work/some-app/some-app/package.json";
+      expect(redactSecrets(line).redacted).toBe(line);
+    });
+
+    it('keeps a quoted path inside an error message', () => {
+      const line = "Error: ENOENT: no such file or directory, open '/home/runner/work/app/app/package.json'";
+      expect(redactSecrets(line).redacted).toBe(line);
+    });
+
+    it('still redacts a long random base64 token', () => {
+      const token = 'aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dE3fG5hI7';
+      const { redacted, count } = redactSecrets(`token ${token} used`);
+      expect(redacted).not.toContain(token);
+      expect(count).toBeGreaterThan(0);
+    });
+
+    it('still redacts a token that happens to contain slashes', () => {
+      const token = 'Zk3/Q9aXv7Lm2PwRt8Yh4NcB6uJd0SfG1eKo5iAx';
+      expect(redactSecrets(`secret=${token}`).redacted).not.toContain(token);
+    });
+  });
 });

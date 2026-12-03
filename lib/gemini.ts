@@ -237,7 +237,7 @@ export async function runGeminiDiagnosis(
   const apiKey = process.env.GEMINI_API_KEY;
 
   if (!apiKey) {
-    return deterministicFallback('not-configured', deterministicFindings);
+    return deterministicFallback('not-configured', deterministicFindings, {}, { hasLog: !!log, filesInspected: files.length });
   }
 
   const ai = createClient(apiKey);
@@ -340,10 +340,11 @@ Return only valid JSON.`;
 function deterministicFallback(
   state: Exclude<AiSynthesisState, 'used'>,
   findings: DeterministicFinding[],
-  details: Partial<GeminiAdapterResult> = {}
+  details: Partial<GeminiAdapterResult> = {},
+  context?: ReportContext
 ): GeminiAdapterResult {
   return {
-    report: buildDeterministicReport(findings, state), usedAI: false, state, repairAttempted: false,
+    report: buildDeterministicReport(findings, state, context), usedAI: false, state, repairAttempted: false,
     parsingFailed: false, evidenceValidationRemoved: false, ...details,
   };
 }
@@ -389,12 +390,23 @@ function computeSeverityCounts(report: z.infer<typeof AiDiagnosisSchema>) {
 
 // ── Deterministic fallback report ─────────────────────────────────────────────
 
+/** What the run actually looked at, so an empty result can be told apart: nothing wrong versus nothing understood. */
+export interface ReportContext {
+  hasLog: boolean;
+  filesInspected: number;
+}
+
 export function buildDeterministicReport(
   findings: DeterministicFinding[],
-  aiState: Exclude<AiSynthesisState, 'used'> = 'not-configured'
+  aiState: Exclude<AiSynthesisState, 'used'> = 'not-configured',
+  context: ReportContext = { hasLog: true, filesInspected: 0 }
 ): z.infer<typeof DiagnosisReport> {
   const aiMessage = aiState === 'pending'
     ? 'AI synthesis is still running — this is the deterministic report.'
+    : aiState === 'skipped'
+    ? 'AI synthesis was skipped for this request, so this report uses deterministic analysis.'
+    : aiState === 'budget-exhausted'
+    ? "AI synthesis is paused because this server's AI budget is used up. The deterministic findings are shown."
     : aiState === 'not-configured'
     ? 'AI analysis was not performed — provide a GEMINI_API_KEY for full diagnosis.'
     : aiState === 'invalid-structured-output'
@@ -403,6 +415,32 @@ export function buildDeterministicReport(
         ? 'AI synthesis was unavailable because its evidence references could not be validated, so deterministic findings were returned.'
         : 'AI synthesis was unavailable, so this report uses deterministic analysis.';
   const primary = findings[0];
+
+  // A repository was read, no log was given, and no rule fired: the configuration looks fine.
+  if (!primary && !context.hasLog && context.filesInspected > 0) {
+    return {
+      status: 'no-issues',
+      primaryDiagnosis: {
+        title: 'No problems found',
+        category: 'UNKNOWN',
+        severity: 'low',
+        confidence: 'medium',
+        summary: `BuildDoctor checked ${context.filesInspected} ${context.filesInspected === 1 ? 'file' : 'files'} against its rules and none of them fired.`,
+        whyItFails: 'Nothing in the repository configuration explains a build failure.',
+      },
+      evidence: [],
+      contributingFactors: [],
+      repairPlan: [],
+      suggestedPatches: [],
+      verificationCommands: [],
+      unresolvedQuestions: ['Paste the failing build log to look for a cause that configuration alone cannot show.'],
+      limitations: [
+        'Static checks of configuration files only. This does not prove the build passes.',
+        ...(aiState === 'not-configured' ? [] : [aiMessage]),
+      ],
+      usedAI: false,
+    };
+  }
 
   if (!primary) {
     return {

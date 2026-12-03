@@ -13,6 +13,7 @@ import { DiagnoseInput, type DiagnoseEvent, type DiagnoseResponse } from '@/lib/
 import { LIMITS } from '@/lib/config';
 import { parseGitHubUrl } from '@/lib/github/url-parser';
 import { PipelineError, runDiagnosis } from '@/lib/pipeline';
+import { aiPolicyFor, authorize, type AiPolicy } from '@/lib/policy';
 import { formatSse } from '@/lib/sse';
 
 export const runtime = 'nodejs';
@@ -32,13 +33,19 @@ const InputSchema = DiagnoseInput.extend({
 
 // ── Error helpers ─────────────────────────────────────────────────────────────
 
-function errorResponse(code: string, message: string, status: number = 400, extra: Record<string, unknown> = {}) {
-  return NextResponse.json({ error: { code, message }, ...extra }, { status });
+function errorResponse(code: string, message: string, status: number = 400, extra: Record<string, unknown> = {}, headers: Record<string, string> = {}) {
+  return NextResponse.json({ error: { code, message }, ...extra }, { status, headers });
 }
 
 // ── Handler ───────────────────────────────────────────────────────────────────
 
 export async function POST(request: NextRequest): Promise<Response> {
+  // Identify and rate-limit the caller before doing any work, including reading the body.
+  const access = authorize(request);
+  if (!access.ok) {
+    return errorResponse(access.code, access.message, access.status, {}, access.retryAfterSec ? { 'Retry-After': String(access.retryAfterSec) } : {});
+  }
+
   // Everything that can be rejected up front is rejected with a plain JSON status code.
   let body: unknown;
   try {
@@ -64,6 +71,9 @@ export async function POST(request: NextRequest): Promise<Response> {
     }
   }
 
+  // Model spend is budgeted separately. When it runs out the request still succeeds, without synthesis.
+  const ai: AiPolicy = process.env.GEMINI_API_KEY ? aiPolicyFor(access.identity, input.allowAi) : { allowed: true };
+
   // One budget for the whole request; also aborts when the client disconnects.
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), LIMITS.TOTAL_REQUEST_TIMEOUT_MS);
@@ -71,8 +81,8 @@ export async function POST(request: NextRequest): Promise<Response> {
 
   const wantsStream = (request.headers.get('accept') ?? '').includes('text/event-stream');
   return wantsStream
-    ? streamResponse(input, repo, controller, timeout)
-    : jsonResponse(input, repo, controller, timeout);
+    ? streamResponse(input, repo, controller, timeout, ai)
+    : jsonResponse(input, repo, controller, timeout, ai);
 }
 
 // ── JSON transport ────────────────────────────────────────────────────────────
@@ -81,10 +91,11 @@ async function jsonResponse(
   input: DiagnoseInput,
   repo: RepoRef | undefined,
   controller: AbortController,
-  timeout: ReturnType<typeof setTimeout>
+  timeout: ReturnType<typeof setTimeout>,
+  ai: AiPolicy
 ): Promise<Response> {
   try {
-    const response: DiagnoseResponse = await runDiagnosis({ input, repo, emit: () => {}, signal: controller.signal });
+    const response: DiagnoseResponse = await runDiagnosis({ input, repo, emit: () => {}, signal: controller.signal, ai });
     return NextResponse.json(response);
   } catch (err) {
     if (err instanceof PipelineError) {
@@ -105,7 +116,8 @@ function streamResponse(
   input: DiagnoseInput,
   repo: RepoRef | undefined,
   controller: AbortController,
-  timeout: ReturnType<typeof setTimeout>
+  timeout: ReturnType<typeof setTimeout>,
+  ai: AiPolicy
 ): Response {
   const encoder = new TextEncoder();
 
@@ -122,7 +134,7 @@ function streamResponse(
       };
 
       try {
-        await runDiagnosis({ input, repo, emit: send, signal: controller.signal });
+        await runDiagnosis({ input, repo, emit: send, signal: controller.signal, ai });
       } catch (err) {
         if (err instanceof PipelineError) {
           send({ type: 'error', error: { code: err.code as never, message: err.message }, githubRateLimit: err.githubRateLimit });

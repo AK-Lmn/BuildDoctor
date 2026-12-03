@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { runCiDiagnosis, trimLog } from '@/action/src/run.mjs';
+import { createHttpDiagnose } from '@/action/src/client.mjs';
 import { commentMarker } from '@/action/src/comment.mjs';
 import { buildDeterministicReport } from '@/lib/gemini';
 import { runDeterministicDiagnostics } from '@/lib/diagnostics';
@@ -14,6 +15,7 @@ function fakeGitHub(opts: {
   comments?: Array<{ id: number; body: string; user: { type: string } }>;
   jobs?: Array<{ id: number; name: string; conclusion: string }>;
   logs?: Record<number, string>;
+  pulls?: Array<{ number: number; head: { sha: string } }>;
 } = {}) {
   const calls: Call[] = [];
   const fetchImpl = vi.fn(async (url: string | URL, init: RequestInit = {}) => {
@@ -25,6 +27,7 @@ function fakeGitHub(opts: {
     if (/\/actions\/runs\/\d+\/jobs/.test(u)) return json({ jobs: opts.jobs ?? [{ id: 11, name: 'build', conclusion: 'failure' }, { id: 12, name: 'lint', conclusion: 'success' }] });
     const log = /\/actions\/jobs\/(\d+)\/logs/.exec(u);
     if (log) return new Response(opts.logs?.[Number(log[1])] ?? "2026-01-01T00:00:00.0000000Z npm ERR! code ERESOLVE\n2026-01-01T00:00:01.0000000Z Error: Process completed with exit code 1.", { status: 200 });
+    if (/\/pulls\?/.test(u)) return json(opts.pulls ?? []);
     if (/\/issues\/\d+\/comments/.test(u) && call.method === 'GET') return json(opts.comments ?? []);
     if (/\/issues\/\d+\/comments/.test(u) && call.method === 'POST') return json({ id: 99, html_url: 'https://github.com/o/r/pull/7#issuecomment-99' }, 201);
     if (/\/issues\/comments\/\d+/.test(u) && call.method === 'PATCH') return json({ id: 5, html_url: 'https://github.com/o/r/pull/7#issuecomment-5' });
@@ -46,6 +49,78 @@ const event = (over: Record<string, unknown> = {}) => ({
 });
 
 const base = { token: TOKEN, apiBase: 'https://api.github.com', log: () => {} };
+
+describe('runCiDiagnosis: pull requests from forks', () => {
+  const forkRun = (over: Record<string, unknown> = {}) => event({
+    workflow_run: { ...event().workflow_run, event: 'pull_request', pull_requests: [], head_branch: 'fix-build', head_repository: { owner: { login: 'forker' } }, ...over },
+  });
+
+  it('finds the pull request by its head branch when GitHub leaves pull_requests empty', async () => {
+    const gh = fakeGitHub({ pulls: [{ number: 7, head: { sha: 'a'.repeat(40) } }] });
+    const result = await runCiDiagnosis({ ...base, event: forkRun(), fetchImpl: gh.fetchImpl, diagnose });
+    expect(result).toMatchObject({ status: 'posted' });
+    const lookup = gh.calls.find(c => /\/pulls\?/.test(c.url))!;
+    expect(decodeURIComponent(lookup.url)).toContain('head=forker:fix-build');
+    expect(gh.calls.find(c => c.method === 'POST')!.url).toBe('https://api.github.com/repos/o/r/issues/7/comments');
+  });
+
+  it('prefers the pull request whose head commit is the one that failed', async () => {
+    const gh = fakeGitHub({ pulls: [{ number: 3, head: { sha: 'f'.repeat(40) } }, { number: 7, head: { sha: 'a'.repeat(40) } }] });
+    await runCiDiagnosis({ ...base, event: forkRun(), fetchImpl: gh.fetchImpl, diagnose });
+    expect(gh.calls.find(c => c.method === 'POST')!.url).toContain('/issues/7/comments');
+  });
+
+  it('skips with a reason when no open pull request matches', async () => {
+    const result = await runCiDiagnosis({ ...base, event: forkRun(), fetchImpl: fakeGitHub({ pulls: [] }).fetchImpl, diagnose });
+    expect(result).toMatchObject({ status: 'skipped', reason: expect.stringMatching(/pull request/i) });
+  });
+
+  it('does not look for a pull request on runs that were not triggered by one', async () => {
+    const gh = fakeGitHub();
+    const result = await runCiDiagnosis({ ...base, event: forkRun({ event: 'push' }), fetchImpl: gh.fetchImpl, diagnose });
+    expect(result.status).toBe('skipped');
+    expect(gh.calls).toHaveLength(0);
+  });
+});
+
+describe('runCiDiagnosis: private repository logs and the model', () => {
+  it('asks the server not to use AI for a private repository by default', async () => {
+    diagnose.mockClear();
+    await runCiDiagnosis({ ...base, event: event({ repository: { full_name: 'o/r', private: true } }), fetchImpl: fakeGitHub().fetchImpl, diagnose });
+    expect((diagnose.mock.calls[0][0] as { allowAi?: boolean }).allowAi).toBe(false);
+  });
+
+  it('allows AI for a private repository only when the owner opted in', async () => {
+    diagnose.mockClear();
+    await runCiDiagnosis({ ...base, allowAiForPrivate: true, event: event({ repository: { full_name: 'o/r', private: true } }), fetchImpl: fakeGitHub().fetchImpl, diagnose });
+    expect((diagnose.mock.calls[0][0] as { allowAi?: boolean }).allowAi).toBeUndefined();
+  });
+
+  it('leaves AI on for a public repository', async () => {
+    diagnose.mockClear();
+    await runCiDiagnosis({ ...base, event: event(), fetchImpl: fakeGitHub().fetchImpl, diagnose });
+    expect((diagnose.mock.calls[0][0] as { allowAi?: boolean }).allowAi).toBeUndefined();
+  });
+});
+
+describe('createHttpDiagnose', () => {
+  it('posts JSON to the API, sending the bearer token only when one is configured', async () => {
+    const seen: Array<Record<string, string>> = [];
+    const fetchImpl = (async (_url: string, init: RequestInit) => {
+      seen.push(init.headers as Record<string, string>);
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }) as unknown as typeof fetch;
+    await createHttpDiagnose({ apiUrl: 'https://example.test/', token: 'tok_secret_value_123', fetchImpl })({ platform: 'github-actions', buildLog: 'x' });
+    await createHttpDiagnose({ apiUrl: 'https://example.test', fetchImpl })({ platform: 'github-actions', buildLog: 'x' });
+    expect(seen[0].Authorization).toBe('Bearer tok_secret_value_123');
+    expect(seen[1].Authorization).toBeUndefined();
+  });
+
+  it('turns an API error into the message the server gave, including rate limits', async () => {
+    const fetchImpl = (async () => new Response(JSON.stringify({ error: { message: 'Too many requests. Try again in 30 seconds.' } }), { status: 429 })) as unknown as typeof fetch;
+    await expect(createHttpDiagnose({ apiUrl: 'https://example.test', fetchImpl })({ platform: 'github-actions', buildLog: 'x' })).rejects.toThrow('Too many requests');
+  });
+});
 
 describe('runCiDiagnosis', () => {
   it('diagnoses only the failed jobs and posts one comment on the pull request', async () => {

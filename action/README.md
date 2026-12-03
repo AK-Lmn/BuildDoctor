@@ -36,6 +36,8 @@ jobs:
 | --- | --- | --- |
 | `github-token` | `${{ github.token }}` | Reads job logs, writes the comment. |
 | `api-url` | `https://build-doctor.vercel.app` | BuildDoctor server that analyzes the log. |
+| `api-token` | none | Bearer token for the server. Without it the run counts as an anonymous client with the public rate limit. Store it as a secret. |
+| `allow-ai-for-private` | `false` | Let the server send a private repository's failed log to the AI model. |
 | `max-log-chars` | `150000` | Log budget. The end of the log is kept. |
 
 ## What leaves your repository
@@ -47,7 +49,9 @@ To keep logs in-house, deploy BuildDoctor yourself and set `api-url`.
 
 ## Behavior
 
-- Skips runs that are not attached to a pull request, and runs that did not fail.
+- Skips runs that no pull request triggered, and runs that did not fail.
+- Works for pull requests from forks. GitHub leaves `pull_requests` empty for those, so the action finds the pull request by its head branch. It runs from `workflow_run`, in the base repository, and never checks out the pull request's code.
+- Private repositories: the repository URL is never sent, and the log is not sent to the AI model unless you set `allow-ai-for-private: true`. You still get the deterministic diagnosis.
 - Never fails your workflow: if the diagnosis cannot be produced it logs a warning and exits 0.
 - Fix commands come from deterministic rules. Anything written by a model is shown separately
   and labeled "AI-suggested, not verified — check before running."

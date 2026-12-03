@@ -48,7 +48,7 @@ export async function POST(request: NextRequest): Promise<Response> {
   let payload: {
     action?: string;
     installation?: { id?: number };
-    workflow_run?: { conclusion?: string; pull_requests?: unknown[] };
+    workflow_run?: { conclusion?: string; event?: string; pull_requests?: unknown[] };
   };
   try {
     payload = JSON.parse(rawBody);
@@ -57,7 +57,9 @@ export async function POST(request: NextRequest): Promise<Response> {
   }
 
   const run = payload.workflow_run;
-  if (payload.action !== 'completed' || !FAILED.has(run?.conclusion ?? '') || !run?.pull_requests?.length) {
+  // Runs from forks arrive with an empty pull_requests list, so a pull_request-triggered run is enough here.
+  const forPullRequest = !!run?.pull_requests?.length || run?.event === 'pull_request';
+  if (payload.action !== 'completed' || !FAILED.has(run?.conclusion ?? '') || !forPullRequest) {
     return json({ ignored: 'not a failed pull request run' }, 202);
   }
   const installationId = payload.installation?.id;
@@ -68,7 +70,7 @@ export async function POST(request: NextRequest): Promise<Response> {
   const task = async () => {
     try {
       const token = await getInstallationToken(installationId as number, appId, privateKey, fetch, githubApi());
-      const result = await runCiDiagnosis({ event: payload, token, apiBase: githubApi(), diagnose: input => diagnoseInProcess(input as DiagnoseInput) });
+      const result = await runCiDiagnosis({ event: payload, token, apiBase: githubApi(), allowAiForPrivate: process.env.BUILDDOCTOR_AI_PRIVATE_LOGS === 'true', diagnose: input => diagnoseInProcess(input as DiagnoseInput) });
       if (result.status === 'error') console.warn('[BuildDoctor] webhook diagnosis failed:', result.reason);
     } catch (err) {
       console.warn('[BuildDoctor] webhook error:', (err as Error).message);

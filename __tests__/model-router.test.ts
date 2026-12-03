@@ -46,7 +46,7 @@ describe('model router: cheap model by default, reasoning model only when the fa
     const files = [file('package.json', JSON.stringify({ name: 'a', scripts: { build: 'next build' }, dependencies: { next: '15' } })), file('next.config.ts', 'export default {}')];
     const log = [
       "Module not found: Can't resolve 'fs'",
-      'You are importing a Client Component into a Server module',
+      "You're importing a component that needs useState. This React hook only works in a client component.",
       'Invalid next.config.js options detected',
     ].join('\n');
     const decision = route(log, files);
